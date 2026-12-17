@@ -3,12 +3,11 @@
 ## Verified from the captured Botpress Draft
 
 - Agent: Shwe and Mya AI Assistant.
-- Draft revision: 1797527307500.
-- All 13 playbook specifications and the current tool inventory were read and archived.
+- Draft revision captured: 1797527307500.
+- All 13 playbook specifications and the original tool inventory were read and archived.
 - Knowledge file inventory reports zero files.
-- Google Sheets actions `findRows`, `getValues`, `findRow`, and `getRow` are enabled in Draft metadata.
-- Those Google Sheets actions report `liveStatus: connected` but also `requiresSetup: true`; actual action execution was not tested.
-- The existing production bot remains the reference. No Botpress Draft changes were made.
+- Original Studio Draft Google Sheets actions were visible in metadata, but no spreadsheet action was executed.
+- The existing production bot remains the reference and was not modified.
 
 ## Added to GitHub
 
@@ -19,36 +18,35 @@
 - Delivery Rate A:F row mapper, read-only delivery-rate port, route validation, billable-weight rounding, and demo-rate fail-closed rule.
 - Basket total logic, currency guardrails, free-delivery rule, payment-proof state, staff-only payment verification, and staff-assigned Order ID transitions.
 
+## Development Bot state
+
+- A separate Botpress development copy was created from the captured production Draft definition and renamed **Shwe & Mya Development Assistant**.
+- Google Sheets integration is installed on the development copy but remains `needs_setup`; user OAuth/configuration is required.
+- Messenger channel is installed on the development copy but remains `needs_setup`; user Meta sign-in and test Page selection are required.
+- The 13 copied production playbooks were removed from the development copy. Their original text remains in the GitHub archive.
+- Two copied production HTTP request tools were removed from the development copy.
+- Instructions and escalation settings were changed to development-only guardrails.
+- A search confirmed the private Production spreadsheet ID and removed HTTP tool identifiers are absent from the development definition.
+- No production data, real Messenger Page, or Telegram group has been accessed by the development copy.
+
 ## Not yet implemented or verified
 
 - TypeScript typecheck or ADK build. No dependencies have been installed.
 - Exact pinned runtime/toolchain versions and lockfile.
-- Confirmed Messenger channel identifier and development-bot Messenger integration.
-- A working Google Sheets runtime adapter. The current Botpress MCP tool details returned integration metadata but not action input/output schemas.
-- Read-only catalog and delivery-rate calls against an approved development/test data source.
-- Order/Payment sheet adapters, invoice generation, Drive proof storage and seven-day cleanup, Telegram staff notification, and human handover.
+- ADK CLI / Dev Console link between this repository and the development copy.
+- A test Facebook Page and a test spreadsheet configured in the development copy.
+- Google Sheets runtime adapter and verified action schemas.
+- Read-only catalog and delivery-rate calls against test data.
+- Order/Payment test sheet adapters, invoice generation, Drive proof storage and seven-day cleanup, Telegram test notification, and human handover.
 - Automated tests/evals and development-bot validation.
 
-## Integration boundary
+## Safety and cost controls
 
-Botpress ADK v2 stores integration dependencies and configuration separately for each bot. The current Studio Draft's Google Sheets connection does not automatically prove that a separate ADK development bot has the same integration or configuration. The ADK docs describe development and production dependencies as separate cloud state.
-
-Before wiring the adapter, create or designate a development-only Botpress bot, add Google Sheets and Messenger to that development bot, configure them there, and inspect the generated action schemas. Do not copy production credentials into Git. Do not link this repository to the existing production bot.
-
-## Explicitly not done
-
-- No Botpress Draft edits or publish.
-- No Production Google Sheets reads or writes.
-- No Telegram or Messenger messages.
-- No GitHub Actions, Codespaces, package install, build, tests, Cloudflare deployment, or Botpress deployment.
-- No new Botpress bot was created.
-
-## Safety decisions
-
-- `agent.json` is intentionally absent.
-- `agent.local.json`, environment files, credentials, and private production spreadsheet identifiers must remain out of Git.
-- The generic conversation channel matcher is temporary. Replace it with the confirmed Messenger channel identifier before development-bot testing.
-- Catalog, route, payment, and notification failures must stop the transaction and request staff confirmation.
-- A payment screenshot never changes payment status to Paid; only trusted staff verification can do so.
+- `agent.json` and `agent.local.json` are absent. This repository is not linked to the production bot.
+- Environment files, credentials, and private production spreadsheet identifiers remain out of Git.
+- No GitHub Actions, Codespaces, package install, build, tests, Cloudflare deployment, or Botpress publish/deploy.
+- Workspace AI spend was unchanged after creating the development copy. Free workspace bot quota now reports 3/3 used.
+- No Production Google Sheets reads or writes; no Messenger or Telegram messages.
+- The development copy has strict guardrails and no copied production playbooks or HTTP request tools.
 
 This is a partial source implementation scaffold, not a claim that the ADK bot is complete or runnable. The original Botpress agent remains the production reference.
