@@ -5,6 +5,7 @@ export type OrderStatus =
   | 'confirmed'
   | 'awaiting_payment'
   | 'payment_pending_verification'
+  | 'payment_rejected'
   | 'paid'
   | 'cancelled'
 
@@ -37,11 +38,7 @@ export function assignStaffOrderId(
 
   return {
     ok: true,
-    order: {
-      ...order,
-      orderId,
-      status: 'confirmed',
-    },
+    order: { ...order, orderId, status: 'confirmed' },
   }
 }
 
@@ -55,13 +52,26 @@ export function markOrderAwaitingPayment(order: OrderRecord): OrderTransition {
   }
 }
 
+/** Only a verified PaymentRecord may move an order into Paid. */
 export function syncPaymentStatus(
   order: OrderRecord,
-  paymentStatus: PaymentStatus,
-): OrderRecord {
+  payment: PaymentRecord,
+): OrderTransition {
+  if (!order.orderId || payment.orderId !== order.orderId) {
+    return { ok: false, reason: 'invalid_status' }
+  }
+  if (payment.status === 'paid' && (!payment.verifiedBy?.trim() || !payment.verifiedAt?.trim())) {
+    return { ok: false, reason: 'staff_only' }
+  }
+
   const status: OrderStatus =
-    paymentStatus === 'paid' ? 'paid'
-    : paymentStatus === 'pending_staff_verification' ? 'payment_pending_verification'
+    payment.status === 'paid' ? 'paid'
+    : payment.status === 'pending_staff_verification' ? 'payment_pending_verification'
+    : payment.status === 'rejected' ? 'payment_rejected'
     : order.status
-  return { ...order, paymentStatus, status }
+
+  return {
+    ok: true,
+    order: { ...order, paymentStatus: payment.status, status },
+  }
 }
