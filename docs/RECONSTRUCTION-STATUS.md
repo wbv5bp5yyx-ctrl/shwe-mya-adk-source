@@ -12,7 +12,8 @@
 ## Added to GitHub
 
 - Full playbook archive and non-secret agent configuration snapshot.
-- Deterministic domain modules for catalog rules, delivery quotes, and basket/payment rules.
+- Deterministic domain modules for catalog rules, A:M row mapping, name-first search resolution, exact-SKU lookup, customer-safe product projection, delivery quotes, and basket/payment rules.
+- Read-only product catalog port contract and search orchestration (name partial match first; category fallback only after a successful zero-row name result; exact SKU lookup for checkout).
 - Initial ADK v2 scaffold: `package.json`, `tsconfig.json`, `.gitignore`, and `agent.config.ts`.
 - Conservative generic conversation entry point at `src/conversations/customer.ts`.
 
