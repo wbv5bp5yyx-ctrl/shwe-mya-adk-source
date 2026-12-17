@@ -1,6 +1,7 @@
 import type { ProductSearchResult, SheetRead } from '../domain/product-search'
 import { resolveProductSearch, resolveSkuLookup } from '../domain/product-search'
 import type { ProductCatalogReader } from '../ports/productCatalog'
+import type { ProductRow } from '../domain/catalog'
 
 /**
  * Name-first customer search. Category is queried only after the name lookup
@@ -29,6 +30,6 @@ export async function lookupProductBySku(
 ): Promise<ProductSearchResult> {
   const exactSku = sku.trim()
   if (!exactSku) return { status: 'staff_check', reason: 'empty_sku' }
-  const read: SheetRead<import('../domain/catalog').ProductRow> = await reader.findByExactSku(exactSku)
+  const read: SheetRead<ProductRow> = await reader.findByExactSku(exactSku)
   return resolveSkuLookup(read)
 }
