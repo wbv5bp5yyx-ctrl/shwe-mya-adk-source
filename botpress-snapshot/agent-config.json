@@ -1,0 +1,40 @@
+{
+  "source": "Botpress Draft read-only snapshot",
+  "capturedDraftRevision": 1797527307500,
+  "agentName": "Shwe and Mya AI Assistant",
+  "communication": {
+    "aiDisclosure": true,
+    "tone": "professional",
+    "responseLength": "standard",
+    "greeting": "မင်္ဂလာပါရှင့်။ Shwe & Mya မှ ကြိုဆိုပါတယ်။ 😊"
+  },
+  "memory": {
+    "enabled": false
+  },
+  "guardrails": [
+    "Myanmar to Japan by kilogram: do not quote or calculate; direct to S & M Store Facebook Page.",
+    "Japan to Myanmar by kilogram: calculate only from a verified active Delivery Rate row; demo rates are not final.",
+    "Never reveal wholesale prices to customers.",
+    "Products source of truth is Google Sheets A:M; validate currency, stock, promotion and expiry.",
+    "Stock is available only when a positive whole-number quantity is present.",
+    "Payment screenshots never establish Paid status; staff verification is required.",
+    "Do not create duplicate orders or repeat uncertain writes.",
+    "No production deployment or publish from this reconstruction."
+  ],
+  "integrations": {
+    "googleSheets": {
+      "status": "connected metadata; requiresSetup remains unresolved",
+      "tabs": [
+        "Products",
+        "Delivery Rate",
+        "Orders",
+        "Payments"
+      ]
+    }
+  },
+  "tools": {
+    "googleSheetsActions": "enabled in Draft metadata; runtime execution unverified",
+    "telegram": "typing indicators only; staff notifications handled separately",
+    "knowledgeFiles": 0
+  }
+}
