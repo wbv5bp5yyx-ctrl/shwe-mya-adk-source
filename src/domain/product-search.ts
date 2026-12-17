@@ -5,7 +5,7 @@ export type SheetRead<T> =
   | { ok: false; reason: 'timeout' | 'permission' | 'unavailable' | 'invalid_response' }
 
 export type ProductSearchResult =
-  | { status: 'matched'; source: 'name' | 'category'; products: ProductRow[] }
+  | { status: 'matched'; source: 'name' | 'category' | 'sku'; products: ProductRow[] }
   | { status: 'not_found' }
   | { status: 'staff_check'; reason: string }
 
@@ -33,5 +33,5 @@ export function resolveSkuLookup(read: SheetRead<ProductRow>): ProductSearchResu
   if (!read.ok) return { status: 'staff_check', reason: `sku_lookup_${read.reason}` }
   if (read.rows.length === 0) return { status: 'not_found' }
   if (read.rows.length > 1) return { status: 'staff_check', reason: 'duplicate_sku_rows' }
-  return { status: 'matched', source: 'name', products: read.rows }
+  return { status: 'matched', source: 'sku', products: read.rows }
 }
