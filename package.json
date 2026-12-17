@@ -1,0 +1,14 @@
+{
+  "name": "shwe-mya-adk-source",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@botpress/runtime": "latest"
+  },
+  "devDependencies": {
+    "typescript": "latest"
+  }
+}
