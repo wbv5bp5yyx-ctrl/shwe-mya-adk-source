@@ -1,4 +1,4 @@
-import type { PaymentStatus } from './payment-lifecycle'
+import type { PaymentRecord, PaymentStatus } from './payment-lifecycle'
 
 export type OrderStatus =
   | 'pending_staff_confirmation'
