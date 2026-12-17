@@ -1,28 +1,42 @@
 # Reconstruction status
 
-## Verified from current Botpress Draft
+## Verified from the captured Botpress Draft
 
 - Agent identity and communication greeting were read.
 - Draft revision: 1797527307500.
 - All 13 playbook specifications were read and archived.
 - Current tool inventory was read, including Google Sheets actions.
 - Knowledge file inventory reports zero files.
-- Google Sheets actions appear enabled in metadata, but setup remains flagged and actual tool execution has not been proven.
+- Google Sheets actions appear enabled in metadata, but setup remains flagged and actual runtime execution has not been proven.
 
-## Not yet reconstructed
+## Added to GitHub
 
-- A runnable ADK v2 TypeScript implementation.
-- Type-safe action implementations and integrations.
-- Messenger channel configuration and human handover runtime.
-- Secure secrets/configuration outside Git.
-- Deterministic catalog, delivery, checkout, invoice, payment-proof and staff-notification adapters.
-- Automated tests and safe development-bot validation.
+- Full playbook archive and non-secret agent configuration snapshot.
+- Deterministic domain modules for catalog rules, delivery quotes, and basket/payment rules.
+- Initial ADK v2 scaffold: `package.json`, `tsconfig.json`, `.gitignore`, and `agent.config.ts`.
+- Conservative generic conversation entry point at `src/conversations/customer.ts`.
+
+## Not yet implemented or verified
+
+- TypeScript typecheck and ADK build. No dependencies have been installed.
+- Exact pinned ADK runtime/toolchain versions and lockfile.
+- Confirmed Messenger channel identifier and development integration.
+- Google Sheets read-only runtime adapter and complete product search semantics (name partial match first, category fallback only on a true zero-row result, SKU exact match).
+- Order creation, invoice generation, proof upload/retention, staff verification, Telegram notification, and human handover adapters.
+- Automated tests/evals and development-bot validation.
 
 ## Explicitly not done
 
 - No Botpress Draft edits or publish.
 - No Production Google Sheets reads or writes.
 - No Telegram or Messenger messages.
-- No GitHub Actions, Codespaces, build, tests, package install or Cloudflare deployment.
+- No GitHub Actions, Codespaces, package install, build, tests, Cloudflare deployment, or Botpress deployment.
 
-This is a documentation/specification archive, not a claim that ADK source has been fully recreated. The original running agent remains the production reference.
+## Safety decisions
+
+- `agent.json` is intentionally absent. Do not link this repository to the existing production bot.
+- `agent.local.json`, environment files, credentials, and private production spreadsheet identifiers must remain out of Git.
+- The generic conversation channel matcher is temporary. Replace it with the confirmed Messenger channel identifier before testing on a development bot.
+- All customer transactions must fail closed when catalog, route, payment, or notification tools are missing, ambiguous, or unavailable.
+
+This repository is a partial implementation scaffold, not a claim that the ADK bot is complete or runnable. The original Botpress agent remains the production reference.
