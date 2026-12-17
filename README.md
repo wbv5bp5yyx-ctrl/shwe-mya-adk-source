@@ -14,6 +14,8 @@ This repository contains a source reconstruction of the existing Shwe & Mya Botp
 - `botpress-snapshot/`: non-secret configuration and complete playbook archive.
 - `src/domain/`: deterministic catalog, product-row mapping, name-first search rules, customer-safe product projection, delivery, and checkout logic.
 - `src/ports/productCatalog.ts` and `src/services/productSearch.ts`: read-only catalog adapter contract and name-first / exact-SKU orchestration.
+- `src/ports/deliveryRates.ts` and `src/domain/delivery-row.ts`: read-only delivery-rate contract and A:F row mapper.
+- `src/domain/payment-lifecycle.ts` and `src/domain/order-lifecycle.ts`: proof-pending state, staff-only verification, and staff-assigned Order ID rules.
 - `agent.config.ts`: ADK v2 agent identity.
 - `src/conversations/customer.ts`: conservative customer-facing conversation entry point. It has no connected catalog, order, payment, or notification tools yet.
 - `docs/RECONSTRUCTION-STATUS.md`: implementation status and remaining verification gates.
