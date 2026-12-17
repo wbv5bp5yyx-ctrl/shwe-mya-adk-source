@@ -37,7 +37,7 @@ export function recordPaymentProof(
   }
 }
 
-/** Only an identified staff actor can verify a pending payment. */
+/** Only an identified staff actor can verify a pending payment. The actor role and staff ID must come from trusted server-side authentication, never customer input. */
 export function verifyPayment(
   payment: PaymentRecord,
   input: { actorRole: 'staff' | 'customer'; staffId: string; verifiedAt: string; decision: 'approve' | 'reject' },
@@ -46,7 +46,7 @@ export function verifyPayment(
   if (payment.status !== 'pending_staff_verification') {
     return { ok: false, reason: 'not_pending_verification' }
   }
-  if (!input.staffId.trim() || !input.verifiedAt.trim()) {
+  if (!input.staffId.trim() || !input.verifiedAt.trim() || !Number.isFinite(payment.amount) || payment.amount <= 0 || !payment.orderId.trim()) {
     return { ok: false, reason: 'invalid_verification' }
   }
   return {
