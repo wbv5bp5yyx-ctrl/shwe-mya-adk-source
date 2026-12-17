@@ -2,11 +2,11 @@
 
 This repository contains a source reconstruction of the existing Shwe & Mya Botpress Draft. It is **not yet validated as a runnable ADK project** and does not replace or modify the existing production agent.
 
-- Bot: Shwe and Mya AI Assistant
+- Original Bot: Shwe and Mya AI Assistant
 - Draft revision captured: 1797527307500
 - Playbooks captured: 13
 - Knowledge files: none in the captured Draft
-- Google Sheets: enabled in Draft metadata, but runtime execution and setup remain unverified.
+- Separate Botpress development copy: created; Google Sheets and Messenger are installed there but still require user-side setup.
 - Credentials and private production spreadsheet identifiers are intentionally excluded.
 
 ## Repository contents
@@ -19,25 +19,29 @@ This repository contains a source reconstruction of the existing Shwe & Mya Botp
 - `agent.config.ts`: ADK v2 agent identity.
 - `src/conversations/customer.ts`: conservative customer-facing conversation entry point. It has no connected catalog, order, payment, or notification tools yet.
 - `docs/RECONSTRUCTION-STATUS.md`: implementation status and remaining verification gates.
+- `docs/INTEGRATION-PLAN.md`: development-only Botpress setup and safety requirements.
 
 ## Safety and cost controls
 
+- The development copy has no copied production playbooks or HTTP request tools. Its instructions and handover rules are development-only.
+- No Production Google Sheets reads or writes; no Messenger or Telegram messages.
 - No GitHub Actions, Codespaces, package installation, build, tests, Cloudflare deployment, or Botpress deployment have been run.
-- Do not run `adk dev`, `adk build`, or `adk deploy` until a development-only Botpress bot and safe credentials are prepared.
 - `agent.json` is intentionally absent so this repository is not linked to the existing production bot. Local `agent.local.json` and credentials are ignored.
 - Do not publish or change the existing production agent from this repository without separate approval.
+- The Botpress Free workspace bot quota now reports 3/3 used; do not create another bot without first freeing a slot or confirming a plan change.
 
 ## Known implementation gaps
 
 - Pin exact ADK runtime and TypeScript versions and generate a lockfile in an approved development environment.
-- Confirm the actual Messenger channel identifier and add the correct development integration.
+- Link this repository to the separate development copy using the ADK CLI / Dev Console.
+- Complete Google Sheets setup with a test spreadsheet and Messenger setup with a test Facebook Page.
 - Implement and verify read-only Google Sheets catalog and delivery-rate adapters.
 - Implement staff handover, order creation, payment-proof storage, staff verification, and Telegram notification adapters.
 - Add deterministic unit/evaluation tests and validate against a development bot only.
 
 ## Official references
 
-- https://botpress.com/docs/adk/get-started/introduction/
+- https://docs.botpress.com/adk-v2/get-started/introduction/
 - https://botpress.com/docs/adk/get-started/quickstart/
 - https://botpress.com/docs/adk/project-structure/
-- https://botpress.com/docs/adk/conversations/setup/
+- https://www.botpress.com/docs/adk/setup/integrations/
