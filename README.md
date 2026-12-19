@@ -30,12 +30,12 @@ This repository contains a source reconstruction and implementation adapters for
 - The repository is not yet linked to the existing Development Bot through ADK Dev Console/CLI. Runtime action bindings therefore have not been exercised from the ADK source runtime.
 - The Orders append action has not been executed. No Production Sheet cell has been written.
 - Payment rows have not been read; no payment status has been changed. Staff Confirm/Reject and Telegram Test Payment remain explicitly untested.
-- The invoice source gate exists in ADK source, but the deployed Cloudflare Worker still accepts caller-supplied invoice lines/payment fields and does not independently verify Orders column T and the Payments sheet.
-- Test Worker PDF/R2 endpoint and Messenger attachment delivery have not been exercised.
+- The invoice source gate exists in ADK source, but the deployed Cloudflare Worker still accepts caller-supplied invoice lines/payment fields and does not independently verify Orders column T and the Payments sheet. The test Worker `/invoice` route has the same trust gap; do not use it for real invoices.
+- Test Worker `/test/pdf` and R2 E2E remain untested. The route requires the Worker API secret (`X-API-Key` or Bearer); the secret value is not exposed to this runtime. The test Worker has a separate test R2 bucket and no Production Apps Script URL binding.
 - Google Drive product image customer-accessibility and Messenger image attachment delivery are not verified. No Drive sharing permissions were changed.
-- Messenger inbound test messages appeared in Botpress conversation history, but the test bot has not replied. Messenger channels remain disabled or without a published agent; no outbound test message was sent by this work.
+- The user confirmed there is no separate Test Facebook Page; only the Production Page is connected in Botpress. The user authorized test messages to The Ei Aung Test Account only; no other customer conversations may receive test messages. Development Messenger remains configured-but-disabled and Production Messenger has no published agent. Do not publish/enable the Production Bot for isolated testing because it could affect all customer conversations. No outbound Messenger message was sent.
 - One harmless Production Draft Preview handover test opened a Desk ticket. Conversation trace did not expose tool-call results, so Telegram notification delivery could not be confirmed. No retry was made.
-- Full-repository typecheck, ADK build and ADK runtime tests have not been run. The isolated adapter harness passed; the committed `test:adapters` script itself has not yet been run against a complete dependency installation.
+- Full-repository typecheck, ADK build and ADK runtime tests have not been run. The isolated adapter harness passed; the committed `test:adapters` script itself has not yet been run against a complete dependency installation. The repository has `agent.config.ts` but no `agent.json`, no lockfile and no checked-in GitHub Actions workflow; dependencies are `latest`. The repository is not linked to the existing Development Bot.
 
 ## Safety and cost controls
 
