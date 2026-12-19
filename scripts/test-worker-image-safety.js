@@ -24,4 +24,4 @@ assert.equal(getRequestApiKey(new Request('https://example.test/?x-api-key=query
 assert.equal(getRequestApiKey(new Request('https://example.test/?api_key=query-secret'), new URL('https://example.test/?api_key=query-secret')), 'query-secret');
 assert.equal(getRequestApiKey(new Request('https://example.test/', { headers: { Authorization: 'Bearer bearer-secret' } }), new URL('https://example.test/')), 'bearer-secret');
 new Function(source.replace('export default {', 'return {'));
-console.log('Worker image endpoint safety checks passed (16 assertions).');
+console.log('Worker image endpoint safety checks passed (17 assertions).');
