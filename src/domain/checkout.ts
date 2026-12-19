@@ -5,11 +5,12 @@ export interface BasketTotal { currency: Currency; goodsSubtotal: number; totalW
 
 export function calculateBasket(lines: BasketLine[], deliveryRatePerKg: number, deliveryCurrency: Currency): BasketTotal {
   if (!lines.length) throw new Error("Basket is empty");
+  if (!Number.isFinite(deliveryRatePerKg) || deliveryRatePerKg <= 0) throw new Error("Invalid delivery rate");
   const currencies = new Set(lines.map(x => x.currency));
   if (currencies.size !== 1 || !currencies.has(deliveryCurrency)) throw new Error("Mixed or mismatched currency; staff confirmation required");
   for (const line of lines) {
     if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw new Error("Invalid quantity");
-    if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0 || !Number.isFinite(line.unitWeightKg) || line.unitWeightKg < 0) throw new Error("Invalid product data");
+    if (!Number.isFinite(line.unitPrice) || line.unitPrice <= 0 || !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0) throw new Error("Invalid product data");
   }
   const currency = lines[0].currency;
   const goodsSubtotal = lines.reduce((sum, x) => sum + x.quantity * x.unitPrice, 0);
