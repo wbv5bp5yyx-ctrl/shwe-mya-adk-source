@@ -10,7 +10,7 @@ export interface DeliveryRoute {
 }
 
 export type DeliveryQuote =
-  | { status: 'quoted'; billableWeightKg: number; ratePerKg: number; currency: Currency; fee: number; demo: false }
+  | { status: 'quoted'; routeCode: string; billableWeightKg: number; ratePerKg: number; currency: Currency; fee: number; demo: false }
   | { status: 'staff_check'; reason: string }
   | { status: 'redirect'; destination: 'S_AND_M_STORE' }
 
@@ -37,7 +37,7 @@ export function quoteDelivery(input: {
   }
 
   const route = matches[0]
-  if (!Number.isFinite(route.ratePerKg) || route.ratePerKg <= 0 ||
+  if (!route.routeCode?.trim() || !Number.isFinite(route.ratePerKg) || route.ratePerKg <= 0 ||
       (route.currency !== 'Ks' && route.currency !== '¥')) {
     return { status: 'staff_check', reason: 'invalid_rate_or_currency' }
   }
@@ -50,6 +50,7 @@ export function quoteDelivery(input: {
   const billableWeightKg = Math.ceil(totalWeightKg)
   return {
     status: 'quoted',
+    routeCode: route.routeCode,
     billableWeightKg,
     ratePerKg: route.ratePerKg,
     currency: route.currency,
