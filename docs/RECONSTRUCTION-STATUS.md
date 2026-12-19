@@ -32,6 +32,13 @@
 - The Telegram integration inventory exposes typing indicators, not a send-message action.
 - The development bot remains separate from the production agent.
 
+## Existing Cloudflare invoice Workers
+
+- Read-only Cloudflare inspection confirms both production and test invoice Workers are deployed, with separate R2 buckets.
+- Their code includes PDF rendering, R2 storage, Messenger attachment sending, and Meta webhook handling.
+- The invoice endpoint does not independently validate that supplied invoice lines came from Orders column T or that Paid status came from the Payments sheet.
+- No Worker route was invoked and no R2 object, Worker code, secret, binding, or deployment was changed.
+
 ## Tests performed
 
 - Isolated TypeScript compilation of `src/adapters/googleSheetsReaders.ts` against matching domain/port contracts passed.
@@ -44,7 +51,7 @@
 - Direct ADK integration action binding and actual read-only spreadsheet selection/inspection.
 - Actual live product/delivery lookup through the Development Bot runtime.
 - Concrete Orders and Payments sheet adapters, idempotency and staff-only payment verification persistence.
-- PDF invoice generation, file storage, and customer delivery.
+- Existing production/test Cloudflare invoice Workers provide PDF rendering, R2 storage, and Messenger send code; trusted Orders column T and staff-verified Payments integration remains missing.
 - Secure Drive image URL resolution, Messenger media attachment delivery, and image E2E proof.
 - Concrete Telegram staff notification adapter and harmless staff-group notification E2E.
 - Full-repository TypeScript typecheck, ADK check/build, dependency installation, lockfile, and runtime tests.
