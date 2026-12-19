@@ -14,9 +14,10 @@
 - Full playbook archive and non-secret agent configuration snapshot.
 - Initial ADK v2 scaffold: `package.json`, `tsconfig.json`, `.gitignore`, and `agent.config.ts`.
 - Conservative customer conversation entry point at `src/conversations/customer.ts`.
-- Catalog A:M row mapper, read-only catalog port, name-first search orchestration, exact-SKU lookup, and customer-safe product projection.
-- Delivery Rate A:F row mapper, read-only delivery-rate port, route validation, billable-weight rounding, and demo-rate fail-closed rule.
-- Basket total logic, currency guardrails, free-delivery rule, payment-proof state, staff-only payment verification, and staff-assigned Order ID transitions.
+- Catalog A:M row mapper, read-only catalog port, sequential name-first/category fallback, exact-SKU lookup, and customer-safe product inquiry projection.
+- Delivery Rate A:F row mapper, read-only delivery-rate port, exactly-one-read quote orchestration, route identity validation, billable-weight rounding, and demo-rate fail-closed rule.
+- Basket total logic, currency guardrails, sale-aware ¥8000 free-delivery rule, immutable Orders column T snapshot creation/parsing, and snapshot-only invoice text formatting.
+- Guarded pending-order and minimal handover adapter contracts; no concrete external adapters are wired.
 
 ## Development Bot state
 
