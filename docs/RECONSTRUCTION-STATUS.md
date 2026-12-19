@@ -120,3 +120,13 @@
 - Public `/health` endpoint could not be fetched from the available web/container runtime, so the new `imageAuthConfigured` boolean has not yet been observed from a live HTTP response.
 - No Botpress image tool invocation or Messenger send was performed after deployment. The previous single approved SM-003 attempt remains the only image-send test; it returned 401. No retry occurred.
 - The deployed change now accepts case-insensitive API-key query parameter names, trims surrounding whitespace and uses constant-time comparison. GitHub PR #2 remains Draft and unmerged; the deployed code is from its branch.
+
+
+## Botpress and Worker verification follow-up — 2026-12-19
+
+- Cloudflare API readback confirms Worker Version 13 is deployed at 100%, Workers Logs and Traces are enabled, and the existing `BOTPRESS_IMAGE_API_KEY` secret binding is present (value remains write-only).
+- Cloudflare telemetry query confirms a previous `GET /health` returned HTTP 200 on Worker Version 8. No `/health` invocation is present for Version 13 yet, so the new `imageAuthConfigured` response field has not been observed live. Public HTTP access from the current runtime was unavailable.
+- Botpress Production Draft readback: existing image tool `send_product_image_test_recipient_only` has `authType: apiKey`, but the returned metadata lists both `queryNames: []` and `headerNames: []`. Its description says the key should be sent as query parameter `X-Api-Key`. The existing Human Handover Notification tool returns `queryNames: ["X-Api-Key"]`, showing the configuration difference. Current Botpress MCP exposes no operation to change the API-key auth location; `update_http_tool` only updates URL, headers, query parameters, body, inputs and timeout. Do not insert the secret as a literal query parameter or create a duplicate tool. This is an unresolved configuration blocker for the image call.
+- Botpress channel readback: Messenger is enabled in Draft but Production reports `delivery_enabled_no_published_agent`; no published definition exists. Publish readiness reports no blockers and canPublish=true, but no publish was performed.
+- The Meta webhook Worker still relays activity and payment-proof metadata to Apps Script, not incoming Messenger text to Botpress. Customer-message relay remains incomplete.
+- No new image-tool invocation, Messenger send, Preview chat, production publish, Sheets write, Telegram notification, or GitHub Actions run was performed during this audit.
