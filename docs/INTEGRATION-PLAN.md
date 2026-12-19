@@ -142,3 +142,43 @@ The Production Worker must have its existing secrets `APPS_SCRIPT_EXEC_URL` (the
 3. Set the required Script Properties, deploy a new Web App version, then run `setTelegramWebhook()` once.
 4. Verify the Apps Script Web App URL and authenticated Worker callback before any Production Worker update.
 5. Deploy the Worker only after explicit production approval; keep Botpress unpublished until the owner approves live Page impact.
+
+
+## Backend completion staging — 2026-12-19
+
+### Apps Script final package
+
+- `Code.gs` and `Invoice.gs` are kept together in this PR branch. `Code.gs` includes the trusted Orders T + staff-verified Payments invoice endpoint, private Drive image retrieval, Telegram callback verification, and Meta activity/proof handlers.
+- Added `inspectBackendConfiguration()`: logs only configuration-presence flags and does not print secret values.
+- Added `testStaffTelegramNotification()`: sends one fixed staff-only message with no customer/order/payment data. It is one-shot; a previous `SENDING` or `UNKNOWN` state blocks automatic retries. Run it manually only after Apps Script is deployed and Script Properties are set.
+- `setTelegramWebhook()` must be run once after deploying the updated Apps Script Web App. Edit the existing deployment to a new version so the existing URL remains stable; do not create a different deployment URL unless the Cloudflare `APPS_SCRIPT_EXEC_URL` binding is also updated.
+- Required Script Properties: `APPS_SCRIPT_WEBHOOK_SECRET`, `HANDOVER_WEBHOOK_SECRET`, `STAFF_BOT_TOKEN`, `CHAT_ID`, and `INVOICE_WORKER_URL` set to the approved Production Worker URL. Secret values are not recorded in this repository.
+
+### Cloudflare Production Worker staging
+
+- Existing Production deployment remains Version 8 at 100% traffic.
+- Uploaded Version 9 during staging, then superseded it with Version 10. Version 10 ID: `f7df99b3-fc5c-4163-87da-b1975f4ae6ce`.
+- Read-back verified Version 10 source exactly matches this branch's `workers/shwe-mya-invoice/worker.js` (38,359 bytes). Version 10 carries forward existing `secret_text`, `plain_text`, Browser and R2 bindings and adds a dedicated `BOTPRESS_IMAGE_API_KEY` secret binding. No existing secret values are written into Git or this document.
+- Version 10 is uploaded but NOT deployed. The latest deployment remains Version 8 at 100%. Do not deploy until the user has installed and deployed the final Apps Script source and the Apps Script callback is verified.
+
+### Private Drive image tool
+
+- Worker endpoint `POST /send-product-image` uses a dedicated `BOTPRESS_IMAGE_API_KEY`, not the Apps Script webhook secret.
+- The endpoint accepts only an exact SKU. It obtains the approved test PSID from Apps Script itself; it no longer accepts a recipient ID from Botpress/model input. It also checks recent customer activity, the Messenger response window, private Drive image MIME/size and a one-shot R2 delivery marker.
+- Added Production Draft HTTP tool `Send Product Image — Test Recipient Only` with required SKU input. It is draft-only and has not been executed.
+- Botpress MCP refuses credentials in HTTP tool headers/query parameters; the tool currently has `authType: none`. Configure API-key authentication in the Botpress Tools editor using the dedicated Worker key before executing it. Do not make the endpoint public or put the key in the request body.
+- The approved test account must send the exact opt-in phrase again after the Apps Script and Worker are deployed so the new webhook captures the test PSID and recent Messenger activity. Do not send an image before that capture.
+
+### Messenger → Botpress inbound text relay
+
+- Current Worker verifies Meta signatures and relays Messenger activity/proof images to Apps Script, but it does not forward general message text into the Botpress runtime.
+- Botpress's Runtime API requires a Bot Access Key or another authorized Bearer token and the correct Messenger integration identity/tags; the Botpress MCP does not expose the native Messenger integration webhook URL or an API-key creation/configuration action. The Chat API requires the Botpress Chat integration and its webhook ID, which is not present in the available integration catalog.
+- Do not guess an integration alias, channel tag schema, webhook URL or token. To finish this relay, the owner must provide the native Botpress Messenger webhook URL or configure a Bot Access Key in Cloudflare as a secret after confirming the correct integration identity. No token should be pasted into chat or committed to the repo.
+
+### Live operation boundaries
+
+- No Production Worker deployment, Apps Script deployment, Botpress publish, Orders append, Payment row read, or Messenger send was performed in this staging pass.
+- No supported real test order has been supplied: the prior Bunny example uses Yangon → Japan, which is explicitly unsupported for by-kg delivery. Do not append it to Production Orders.
+- No staff-verified test payment exists. Do not read unrelated customer payment rows or invent a Paid row.
+- Telegram Staff Notification group arrival cannot be independently verified from the connected Telegram archive: exact group search returned no saved/imported match. After Apps Script deployment, run the one-shot `testStaffTelegramNotification()` function and check the Shwe & Mya Staff Notification group manually.
+- Offline source syntax and mocked invoice/image safety checks do not substitute for Apps Script runtime or end-to-end live verification.
