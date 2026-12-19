@@ -87,9 +87,12 @@ export function parseOrderSnapshot(json: string): OrderSnapshotV1 | null {
     const value = JSON.parse(json) as Partial<OrderSnapshotV1>
     if (value.version !== 1 || !Array.isArray(value.lines) || value.lines.length === 0 ||
         (value.currency !== 'Ks' && value.currency !== '¥') ||
-        !Number.isFinite(value.goodsSubtotal) || !Number.isFinite(value.totalWeightKg) ||
-        !Number.isFinite(value.deliveryFee) || !Number.isFinite(value.deliveryRatePerKg) || value.deliveryRatePerKg <= 0 ||
-        !Number.isFinite(value.billableWeightKg) || !Number.isFinite(value.total) ||
+        typeof value.goodsSubtotal !== 'number' || !Number.isFinite(value.goodsSubtotal) ||
+        typeof value.totalWeightKg !== 'number' || !Number.isFinite(value.totalWeightKg) ||
+        typeof value.deliveryFee !== 'number' || !Number.isFinite(value.deliveryFee) ||
+        typeof value.deliveryRatePerKg !== 'number' || !Number.isFinite(value.deliveryRatePerKg) || value.deliveryRatePerKg <= 0 ||
+        typeof value.billableWeightKg !== 'number' || !Number.isFinite(value.billableWeightKg) ||
+        typeof value.total !== 'number' || !Number.isFinite(value.total) ||
         !value.deliveryRoute || typeof value.deliveryRoute.origin !== 'string' ||
         typeof value.deliveryRoute.destination !== 'string' || !value.deliveryRoute.destination.trim() ||
         typeof value.deliveryRoute.routeCode !== 'string' || !value.deliveryRoute.routeCode.trim() ||
