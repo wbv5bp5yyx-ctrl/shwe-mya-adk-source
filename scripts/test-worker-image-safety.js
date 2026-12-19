@@ -9,5 +9,6 @@ assert.match(source, /const psid = String\(recipient\.data\.psid\)\.trim\(\)/);
 assert.doesNotMatch(source, /requestData\s*&&\s*requestData\.psid/);
 assert.match(source, /event:'get_product_image_data', sku:sku/);
 assert.match(source, /product-image-delivery\//);
+assert.match(source, /url\.searchParams\.get\("X-Api-Key"\)/);
 new Function(source.replace('export default {', 'return {'));
 console.log('Worker image endpoint safety checks passed (7 assertions).');
