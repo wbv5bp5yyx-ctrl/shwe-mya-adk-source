@@ -739,7 +739,7 @@ function handleMetaPaymentProof_(payload) {
       try {
         const oldReference = String(proofCell.getDisplayValue() || '').trim();
         const telegramReference = 'TELEGRAM_MESSAGE_ID:' + telegramMessageId;
-        if (oldReference.split(/[;\\n]+/).indexOf(telegramReference) < 0) {
+        if (oldReference.split(/[;\n]+/).indexOf(telegramReference) < 0) {
           proofCell.setValue(oldReference ? oldReference + '\n' + telegramReference : telegramReference);
         }
         paymentRowLinked = true;
