@@ -1,3 +1,229 @@
+
+/**
+ * Strictly read-only order diagnostic.
+ * This handler is dispatched before LAST_WEBHOOK_HIT is written.
+ * It reads only Script Properties, Meta activity cache, and Orders values.
+ */
+function maybeHandleReadOnlyOrderDiagnostic_(e) {
+  const raw = e && e.postData && e.postData.contents;
+  if (!raw) return null;
+  let data;
+  try { data = JSON.parse(raw); } catch (_) { return null; }
+  if (!data || data.event !== 'read_only_order_diagnostic') return null;
+
+  function respond(payload) {
+    return ContentService.createTextOutput(JSON.stringify(payload))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  try {
+    const secret = String(PropertiesService.getScriptProperties()
+      .getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '');
+    if (!secret) return respond({success:false,event:'read_only_order_diagnostic',reason:'diagnostic_secret_not_configured'});
+
+    const timestamp = Number(data.timestamp);
+    if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() - timestamp) > 120000) {
+      return respond({success:false,event:'read_only_order_diagnostic',reason:'stale_or_invalid_timestamp'});
+    }
+
+    const messageSenderPsid = String(data.messageSenderPsid || '').trim();
+    const userTagPsid = String(data.userTagPsid || '').trim();
+    const phone = normalizeDiagnosticPhone_(data.phone || '');
+    const sku = String(data.sku || '').trim().toUpperCase();
+    const quantity = Number(data.quantity);
+    const deliveryDate = String(data.deliveryDate || '').trim();
+
+    const validMessagePsid = /^\d{5,30}$/.test(messageSenderPsid);
+    const validUserPsid = /^\d{5,30}$/.test(userTagPsid);
+    if (!validMessagePsid || !validUserPsid || messageSenderPsid !== userTagPsid) {
+      return respond({
+        success:false,
+        event:'read_only_order_diagnostic',
+        reason:'psid_tags_missing_or_mismatch',
+        psidCheck:{messageTagValid:validMessagePsid,userTagValid:validUserPsid,tagsMatch:false}
+      });
+    }
+    if (!/^SM-\d{3}$/.test(sku)) return respond({success:false,event:'read_only_order_diagnostic',reason:'invalid_sku'});
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) {
+      return respond({success:false,event:'read_only_order_diagnostic',reason:'invalid_quantity'});
+    }
+    if (!/^\d{7,18}$/.test(phone)) return respond({success:false,event:'read_only_order_diagnostic',reason:'invalid_phone'});
+    if (!deliveryDate || deliveryDate.length > 40 || /[\r\n]/.test(deliveryDate)) {
+      return respond({success:false,event:'read_only_order_diagnostic',reason:'invalid_delivery_date'});
+    }
+
+    const canonical = readOnlyDiagnosticCanonical_(
+      timestamp, messageSenderPsid, userTagPsid, phone, sku, quantity, deliveryDate
+    );
+    const expectedSignature = readOnlyDiagnosticHmacHex_(canonical, secret);
+    const suppliedSignature = String(data.signature || '').trim().toLowerCase();
+    if (!constantTimeDiagnosticEqual_(expectedSignature, suppliedSignature)) {
+      return respond({success:false,event:'read_only_order_diagnostic',reason:'signature_invalid'});
+    }
+
+    // Confirm the PSID was recently seen in a Meta-signed inbound Page event.
+    // getMessengerActivity_ performs cache reads only.
+    const activity = getMessengerActivity_({psid:messageSenderPsid,secret:secret});
+    if (!activity || activity.success !== true || activity.authorized !== true ||
+        String(activity.psid || '') !== messageSenderPsid) {
+      return respond({
+        success:false,
+        event:'read_only_order_diagnostic',
+        reason:'messenger_activity_not_verified',
+        psidCheck:{messageTagValid:true,userTagValid:true,tagsMatch:true,metaActivityVerified:false}
+      });
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) return respond({success:false,event:'read_only_order_diagnostic',reason:'production_spreadsheet_unavailable'});
+    const sheet = ss.getSheetByName('Orders');
+    if (!sheet) {
+      return respond({
+        success:true,event:'read_only_order_diagnostic',
+        headerCheck:{matches:false,checkedRange:'Orders!A1:T1',reason:'orders_sheet_missing'},
+        psidCheck:{messageTagValid:true,userTagValid:true,tagsMatch:true,metaActivityVerified:true},
+        orderSearch:{performed:false,reason:'orders_sheet_missing'},readOnly:true
+      });
+    }
+
+    const expectedHeaders = [
+      'Order ID','Customer ID','Customer Name','Telegram/User ID','Products',
+      'Quantity','Subtotal','Delivery Fee','Total','Address','Order Status',
+      'Created At','Notification Sent','Notified At','Phone Number',
+      'Preferred Delivery Date','Preferred Delivery Time','Messenger PSID',
+      'Last Customer At','Order Line Snapshot JSON'
+    ];
+    // Read exactly A1:T1. A mismatch stops the diagnostic before row reads.
+    const actualHeaders = sheet.getRange(1,1,1,20).getDisplayValues()[0]
+      .map(function(value){return String(value || '').trim();});
+    const mismatches = [];
+    expectedHeaders.forEach(function(expected,index){
+      if (actualHeaders[index] !== expected) {
+        mismatches.push({column:String.fromCharCode(65+index),expected:expected,actual:actualHeaders[index]});
+      }
+    });
+    const seen = {};
+    actualHeaders.forEach(function(header,index){
+      if (!header) return;
+      if (!seen[header]) seen[header] = [];
+      seen[header].push(index+1);
+    });
+    Object.keys(seen).forEach(function(header){
+      if (seen[header].length > 1) {
+        mismatches.push({duplicate:header,columns:seen[header].map(function(n){return String.fromCharCode(64+n);})});
+      }
+    });
+    if (mismatches.length) {
+      return respond({
+        success:true,event:'read_only_order_diagnostic',
+        headerCheck:{matches:false,checkedRange:'Orders!A1:T1',mismatches:mismatches},
+        psidCheck:{messageTagValid:true,userTagValid:true,tagsMatch:true,metaActivityVerified:true},
+        orderSearch:{performed:false,reason:'header_schema_mismatch'},readOnly:true
+      });
+    }
+
+    const lastRow = sheet.getLastRow();
+    const matches = [];
+    const manualReviewRows = [];
+    let rowsWithThisPsid = 0;
+    if (lastRow >= 2) {
+      const rows = sheet.getRange(2,1,lastRow-1,20).getDisplayValues();
+      rows.forEach(function(row,index){
+        const rowPsid = String(row[17] || '').trim();
+        if (rowPsid !== messageSenderPsid) return;
+        rowsWithThisPsid++;
+        if (normalizeDiagnosticPhone_(row[14] || '') !== phone) return;
+        if (normalizeDiagnosticDate_(row[15] || '') !== normalizeDiagnosticDate_(deliveryDate)) return;
+
+        const snapshotText = String(row[19] || '').trim();
+        if (!snapshotText) { manualReviewRows.push(index+2); return; }
+        let snapshot;
+        try { snapshot = JSON.parse(snapshotText); }
+        catch (_) { manualReviewRows.push(index+2); return; }
+        if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.lines)) {
+          manualReviewRows.push(index+2); return;
+        }
+        const lineMatch = snapshot.lines.some(function(line){
+          return line &&
+            String(line.sku || '').trim().toUpperCase() === sku &&
+            Number(line.quantity) === quantity;
+        });
+        if (!lineMatch) return;
+        matches.push({
+          rowNumber:index+2,
+          orderId:String(row[0] || '').trim(),
+          products:String(row[4] || '').trim(),
+          quantity:String(row[5] || '').trim(),
+          total:String(row[8] || '').trim(),
+          status:String(row[10] || '').trim(),
+          createdAt:String(row[11] || '').trim(),
+          preferredDeliveryDate:String(row[15] || '').trim(),
+          preferredDeliveryTime:String(row[16] || '').trim()
+        });
+      });
+    }
+
+    return respond({
+      success:true,
+      event:'read_only_order_diagnostic',
+      headerCheck:{matches:true,checkedRange:'Orders!A1:T1',checkedColumnCount:20},
+      psidCheck:{
+        messageTagValid:true,userTagValid:true,tagsMatch:true,
+        metaActivityVerified:true,valueReturned:false
+      },
+      orderSearch:{
+        performed:true,
+        rowsWithThisPsid:rowsWithThisPsid,
+        matchCount:matches.length,
+        matches:matches,
+        manualReviewRowNumbers:manualReviewRows
+      },
+      readOnly:true
+    });
+  } catch (_) {
+    return respond({success:false,event:'read_only_order_diagnostic',reason:'diagnostic_read_failed'});
+  }
+}
+
+function readOnlyDiagnosticCanonical_(timestamp,messageSenderPsid,userTagPsid,phone,sku,quantity,deliveryDate) {
+  return [
+    'shwe-mya-readonly-order-diagnostic-v1',
+    String(timestamp),String(messageSenderPsid),String(userTagPsid),
+    String(phone),String(sku),String(quantity),String(deliveryDate)
+  ].join('\n');
+}
+
+function readOnlyDiagnosticHmacHex_(message,secret) {
+  const bytes = Utilities.computeHmacSha256Signature(message,secret,Utilities.Charset.UTF_8);
+  return bytes.map(function(value){
+    const unsigned=(value+256)%256;
+    return ('0'+unsigned.toString(16)).slice(-2);
+  }).join('');
+}
+
+function constantTimeDiagnosticEqual_(a,b) {
+  a=String(a||''); b=String(b||'');
+  if(a.length!==b.length)return false;
+  let diff=0;
+  for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  return diff===0;
+}
+
+function normalizeDiagnosticPhone_(value) {
+  return String(value||'').replace(/\D/g,'');
+}
+
+function normalizeDiagnosticDate_(value) {
+  const text=String(value||'').trim();
+  if(/^\d{4}-\d{2}-\d{2}$/.test(text))return text;
+  const match=text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if(!match)return text.toLowerCase();
+  const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]);
+  const date=new Date(Date.UTC(year,month-1,day));
+  if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return text.toLowerCase();
+  return [String(year).padStart(4,'0'),String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+}
+
 function checkSheetStructure() {
 const ss = SpreadsheetApp.getActiveSpreadsheet();
 const requiredSheets = ['Orders', 'Payments'];
@@ -345,7 +571,10 @@ throw new Error(
 return result.result;
 }
 
-function doPost(e) { PropertiesService.getScriptProperties()
+function doPost(e) {
+  const readOnlyDiagnosticResponse = maybeHandleReadOnlyOrderDiagnostic_(e);
+  if (readOnlyDiagnosticResponse) return readOnlyDiagnosticResponse;
+  PropertiesService.getScriptProperties()
   .setProperty('LAST_WEBHOOK_HIT', new Date().toISOString());
 try {
 const props = PropertiesService.getScriptProperties();
