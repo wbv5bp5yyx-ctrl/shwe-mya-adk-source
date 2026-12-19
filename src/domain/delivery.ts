@@ -19,9 +19,9 @@ export function quoteDelivery(input: {
   destination: string
   totalWeightKg: number
   routeRows: DeliveryRoute[]
-  demoRateConfirmed: boolean
+  demoRateConfirmed?: boolean
 }): DeliveryQuote {
-  const { origin, destination, totalWeightKg, routeRows, demoRateConfirmed } = input
+  const { origin, destination, totalWeightKg, routeRows } = input
   if (/myanmar/i.test(origin) && /japan/i.test(destination)) {
     return { status: 'redirect', destination: 'S_AND_M_STORE' }
   }
@@ -40,11 +40,6 @@ export function quoteDelivery(input: {
   if (!route.routeCode?.trim() || !Number.isFinite(route.ratePerKg) || route.ratePerKg <= 0 ||
       (route.currency !== 'Ks' && route.currency !== '¥')) {
     return { status: 'staff_check', reason: 'invalid_rate_or_currency' }
-  }
-
-  const isKnownDemoRoute = /japan/i.test(origin) && /yangon/i.test(destination)
-  if (isKnownDemoRoute && !demoRateConfirmed) {
-    return { status: 'staff_check', reason: 'demo_rate_not_approved' }
   }
 
   const billableWeightKg = Math.ceil(totalWeightKg)
