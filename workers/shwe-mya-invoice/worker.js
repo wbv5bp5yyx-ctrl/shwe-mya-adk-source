@@ -197,16 +197,18 @@ async function callAppsScriptEvent(env, eventData) {
 
 async function sendProductImageToMessenger(env, requestData) {
   const sku = String(requestData && requestData.sku || '').trim();
-  const psid = String(requestData && requestData.psid || '').trim();
-  if (!validId(sku) || !/^\d{5,30}$/.test(psid)) {
-    return { status:400, body:{error:'Valid SKU and Messenger PSID are required.'} };
+  if (!validId(sku)) {
+    return { status:400, body:{error:'A valid SKU is required.'} };
   }
+  // Never accept a recipient from the bot or model. Resolve the one approved
+  // test PSID from Apps Script and keep this route test-recipient-only.
   const recipient = await callAppsScriptEvent(env, {event:'get_test_recipient_psid'});
   if (!recipient.ok || !recipient.data.psid) {
     return { status:403, body:{error:'The approved Messenger test recipient has not been verified yet.',reason:recipient.reason || recipient.data?.reason || null} };
   }
-  if (psid !== String(recipient.data.psid).trim()) {
-    return { status:403, body:{error:'This test route is restricted to the verified Messenger test recipient.'} };
+  const psid = String(recipient.data.psid).trim();
+  if (!/^\d{5,30}$/.test(psid)) {
+    return { status:403, body:{error:'The stored test recipient is invalid.'} };
   }
 
   const activity = await callAppsScriptEvent(env, {event:'get_messenger_activity', psid:psid});
@@ -455,7 +457,9 @@ export default {
     }
     if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image") || (request.method !== "GET" && request.method !== "POST"))
       return json({ error: "Not Found" }, 404);
-    const expected = env.APPS_SCRIPT_WEBHOOK_SECRET;
+    const expected = url.pathname === "/send-product-image"
+      ? env.BOTPRESS_IMAGE_API_KEY
+      : env.APPS_SCRIPT_WEBHOOK_SECRET;
     const received = request.headers.get("X-API-Key") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!expected || received !== expected) return json({ error: "Unauthorized" }, 401);
     if (request.method === "GET" && url.pathname === "/meta/token-check") { try { return json(await metaTokenStatus(env)); } catch (e) { return json({error:"Meta token check failed",detail:String(e.message || e)},502); } }
