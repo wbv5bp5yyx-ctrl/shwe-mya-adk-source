@@ -166,6 +166,131 @@ async function fetchTrustedInvoiceData(env, requestData) {
   return { ok:true, data:invoice };
 }
 
+
+async function callAppsScriptEvent(env, eventData) {
+  if (!env.APPS_SCRIPT_EXEC_URL || !env.APPS_SCRIPT_WEBHOOK_SECRET) {
+    return { ok:false, status:503, error:'Apps Script relay is not configured.' };
+  }
+  let response;
+  try {
+    response = await fetch(env.APPS_SCRIPT_EXEC_URL, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...eventData, secret:env.APPS_SCRIPT_WEBHOOK_SECRET})
+    });
+  } catch (_) {
+    return { ok:false, status:502, error:'Apps Script request failed.' };
+  }
+  let result;
+  try { result = await response.json(); }
+  catch (_) { return { ok:false, status:502, error:'Apps Script returned invalid JSON.' }; }
+  if (!response.ok || !result || result.success !== true || result.authorized !== true) {
+    return {
+      ok:false,
+      status:response.ok ? 403 : 502,
+      error:'Apps Script did not authorize the request.',
+      reason:result && result.reason ? String(result.reason) : 'relay_denied'
+    };
+  }
+  return { ok:true, data:result };
+}
+
+async function sendProductImageToMessenger(env, requestData) {
+  const sku = String(requestData && requestData.sku || '').trim();
+  const psid = String(requestData && requestData.psid || '').trim();
+  if (!validId(sku) || !/^\d{5,30}$/.test(psid)) {
+    return { status:400, body:{error:'Valid SKU and Messenger PSID are required.'} };
+  }
+  if (!env.TEST_RECIPIENT_PSID) {
+    return { status:503, body:{error:'TEST_RECIPIENT_PSID allowlist is not configured.'} };
+  }
+  if (psid !== String(env.TEST_RECIPIENT_PSID).trim()) {
+    return { status:403, body:{error:'This test route is restricted to the approved Messenger test recipient.'} };
+  }
+
+  const activity = await callAppsScriptEvent(env, {event:'get_messenger_activity', psid:psid});
+  if (!activity.ok) return { status:activity.status, body:{error:activity.error,reason:activity.reason || null} };
+  const windowCheck = checkMessengerWindow(activity.data);
+  if (!windowCheck.ok) return { status:windowCheck.status, body:{error:windowCheck.error} };
+
+  const imageResult = await callAppsScriptEvent(env, {event:'get_product_image_data', sku:sku});
+  if (!imageResult.ok) return { status:imageResult.status, body:{error:imageResult.error,reason:imageResult.reason || null} };
+  const image = imageResult.data;
+  if (image.sku !== sku || !['image/jpeg','image/png','image/gif'].includes(String(image.mimeType || '')) ||
+      typeof image.base64 !== 'string' || !image.base64 || !Number.isSafeInteger(image.byteLength) ||
+      image.byteLength < 1 || image.byteLength > 4 * 1024 * 1024) {
+    return { status:409, body:{error:'Private Drive image data failed validation.'} };
+  }
+  let bytes;
+  try { bytes = Uint8Array.from(atob(image.base64), function (ch) { return ch.charCodeAt(0); }); }
+  catch (_) { return { status:502, body:{error:'Private Drive image could not be decoded.'} }; }
+  if (bytes.byteLength !== image.byteLength) return { status:409, body:{error:'Private Drive image byte length mismatch.'} };
+
+  const tokenStatus = await metaTokenStatus(env);
+  if (!tokenStatus.valid) return { status:502, body:{error:'PAGE_ACCESS_TOKEN is invalid.',tokenStatus} };
+  if (tokenStatus.pagesMessaging !== 'granted') return { status:403, body:{error:'pages_messaging permission is not granted.',tokenStatus} };
+
+  if (!env.INVOICE_BUCKET) return { status:503, body:{error:'Private delivery marker storage is unavailable.'} };
+  const activityMs = Date.parse(activity.data.lastCustomerMessageAt);
+  const markerKey = 'product-image-delivery/' + psid + '/' + sku + '/' + activityMs + '.json';
+  const existing = await env.INVOICE_BUCKET.get(markerKey);
+  if (existing) {
+    let prior = null;
+    try { prior = await existing.json(); } catch (_) {}
+    if (!prior || !prior.status) return { status:409, body:{error:'Product image delivery marker is unreadable; retry blocked.'} };
+    if (prior.status === 'sent') return { status:200, body:{success:true,alreadySent:true,status:'sent',metaMessageId:prior.metaMessageId || null} };
+    return { status:409, body:{error:'A prior product image send is unresolved or failed; automatic retry is blocked.',status:prior.status} };
+  }
+
+  const started = {
+    sku:sku, psid:psid, status:'sending',
+    startedAt:new Date().toISOString(),
+    lastCustomerMessageAt:activity.data.lastCustomerMessageAt
+  };
+  const lock = await env.INVOICE_BUCKET.put(markerKey, JSON.stringify(started), {
+    onlyIf:{etagDoesNotMatch:'*'},
+    httpMetadata:{contentType:'application/json',cacheControl:'no-store'}
+  });
+  if (!lock) return { status:409, body:{error:'Another request already owns this product-image delivery.'} };
+
+  let phase = 'attachment_upload';
+  try {
+    const form = new FormData();
+    form.set('message', JSON.stringify({attachment:{type:'image',payload:{is_reusable:true}}}));
+    form.set('filedata', new Blob([bytes], {type:image.mimeType}), String(image.fileName || (sku + '.jpg')));
+    const uploaded = await metaCall('me/message_attachments', env.PAGE_ACCESS_TOKEN, {method:'POST',body:form});
+    if (!uploaded.ok || !uploaded.body.attachment_id) {
+      const failed = {...started,status:'failed',stage:'attachment_upload',metaStatus:uploaded.status,metaError:uploaded.body.error?.message || 'Image attachment upload failed',failedAt:new Date().toISOString()};
+      await env.INVOICE_BUCKET.put(markerKey, JSON.stringify(failed), {httpMetadata:{contentType:'application/json',cacheControl:'no-store'}});
+      return {status:502,body:{error:'Messenger image attachment upload failed; no customer message was sent.',metaStatus:uploaded.status}};
+    }
+
+    phase = 'message_send';
+    const sent = await metaCall('me/messages', env.PAGE_ACCESS_TOKEN, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        recipient:{id:psid},
+        messaging_type:'RESPONSE',
+        message:{attachment:{type:'image',payload:{attachment_id:uploaded.body.attachment_id}}}
+      })
+    });
+    if (!sent.ok || !sent.body.message_id) {
+      const unknown = {...started,status:'unknown',stage:'message_send',metaStatus:sent.status,metaError:sent.body.error?.message || 'Messenger image send outcome is uncertain',failedAt:new Date().toISOString()};
+      await env.INVOICE_BUCKET.put(markerKey, JSON.stringify(unknown), {httpMetadata:{contentType:'application/json',cacheControl:'no-store'}});
+      return {status:502,body:{error:'Messenger image send outcome is uncertain; automatic retry is blocked.',status:'unknown',metaStatus:sent.status}};
+    }
+
+    const success = {...started,status:'sent',sentAt:new Date().toISOString(),metaMessageId:sent.body.message_id};
+    await env.INVOICE_BUCKET.put(markerKey, JSON.stringify(success), {httpMetadata:{contentType:'application/json',cacheControl:'no-store'}});
+    return {status:200,body:{success:true,status:'sent',sku:sku,metaMessageId:sent.body.message_id}};
+  } catch (error) {
+    const failed = {...started,status:phase === 'attachment_upload' ? 'failed' : 'unknown',stage:phase,error:String(error.message || error),failedAt:new Date().toISOString()};
+    await env.INVOICE_BUCKET.put(markerKey, JSON.stringify(failed), {httpMetadata:{contentType:'application/json',cacheControl:'no-store'}});
+    return {status:502,body:{error:phase === 'attachment_upload' ? 'Image upload failed before Messenger send.' : 'Messenger send outcome unknown; automatic retry is blocked.',status:failed.status}};
+  }
+}
+
 async function sendInvoiceToMessenger(env, requestData) {
   const trusted = await fetchTrustedInvoiceData(env, requestData);
   if (!trusted.ok) return { status:trusted.status, body:{error:trusted.error,reason:trusted.reason || null} };
@@ -327,13 +452,14 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "shwe-mya-invoice", status: "ok", pdfBinding: !!env.BROWSER, r2Binding: !!env.INVOICE_BUCKET, authConfigured: !!env.APPS_SCRIPT_WEBHOOK_SECRET });
     }
-    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice") || (request.method !== "GET" && request.method !== "POST"))
+    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image") || (request.method !== "GET" && request.method !== "POST"))
       return json({ error: "Not Found" }, 404);
     const expected = env.APPS_SCRIPT_WEBHOOK_SECRET;
     const received = request.headers.get("X-API-Key") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!expected || received !== expected) return json({ error: "Unauthorized" }, 401);
     if (request.method === "GET" && url.pathname === "/meta/token-check") { try { return json(await metaTokenStatus(env)); } catch (e) { return json({error:"Meta token check failed",detail:String(e.message || e)},502); } }
     if (request.method === "POST" && url.pathname === "/send-invoice") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendInvoiceToMessenger(env,d); return json(result.body,result.status); }
+    if (request.method === "POST" && url.pathname === "/send-product-image") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendProductImageToMessenger(env,d); return json(result.body,result.status); }
     if (!env.BROWSER || !env.INVOICE_BUCKET) return json({ error: "PDF or R2 binding is unavailable." }, 503);
     if (url.pathname === "/test/pdf") {
       const sample = {
