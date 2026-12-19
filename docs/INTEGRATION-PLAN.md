@@ -182,3 +182,13 @@ The Production Worker must have its existing secrets `APPS_SCRIPT_EXEC_URL` (the
 - No staff-verified test payment exists. Do not read unrelated customer payment rows or invent a Paid row.
 - Telegram Staff Notification group arrival cannot be independently verified from the connected Telegram archive: exact group search returned no saved/imported match. After Apps Script deployment, run the one-shot `testStaffTelegramNotification()` function and check the Shwe & Mya Staff Notification group manually.
 - Offline source syntax and mocked invoice/image safety checks do not substitute for Apps Script runtime or end-to-end live verification.
+
+## Production integration update — 2026-12-19
+
+- Production Worker `shwe-mya-invoice` Version 16 (`624916f4-b254-452c-90bd-a50c9014eec2`) is deployed at 100% traffic. The existing Apps Script URL, all secret bindings by name, Browser Rendering v2 and invoice R2 bucket were read back and retained.
+- Version 16 aligns the Worker/Apps Script contracts: `/invoice` returns the `orderId` and `invoiceNumber` fields that Invoice.gs checks; Meta payment-proof relay sends `imageUrl`, which Code.gs reads.
+- The `invoices/` R2 prefix currently has no objects. No real PDF or Messenger invoice delivery has been verified.
+- The Apps Script production deployment and Script Properties remain user-reported and cannot be independently read back through the available connection.
+- Botpress has no published agent definition. No supported native Messenger/Webhook relay URL or Runtime credential is exposed by the current Botpress connection; do not invent one. Keep the agent unpublished until the correct native Messenger route is securely verified and the production test boundary is safe.
+- No real Paid order callback was executed. Use a genuine staff-confirmed Paid order and explicit order-specific authorization for invoice E2E; never use synthetic data or the protected `/test/pdf` endpoint.
+- PR #2 remains Draft/unmerged while full adapter tests, typecheck and ADK build are outstanding.
