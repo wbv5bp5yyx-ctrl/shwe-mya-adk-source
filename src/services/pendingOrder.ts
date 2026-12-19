@@ -6,22 +6,34 @@ export type PendingOrderResult =
   | { status: 'duplicate' }
   | { status: 'staff_check'; reason: string }
 
-/** Writes only Pending orders. Order IDs remain assigned later by staff. */
+/** Writes only Pending orders. Order IDs remain blank until assigned by staff. */
 export async function appendPendingOrder(
   store: OrderStore,
   order: NewOrderRecord,
   idempotencyKey: string,
 ): Promise<PendingOrderResult> {
-  if (!idempotencyKey.trim() || !order.customerPlatformId.trim() ||
+  if (!idempotencyKey.trim() || !order.messengerPsid.trim() ||
       !order.customerName.trim() || !order.phone.trim() || !order.address.trim() ||
-      !order.requestedDeliveryAt.trim() || !order.products.trim() || !order.quantities.trim()) {
+      !order.preferredDeliveryDate.trim() || !order.preferredDeliveryTime.trim() ||
+      !order.createdAt.trim() || !order.products.trim() || !order.quantities.trim()) {
     return { status: 'staff_check', reason: 'required_order_fields_missing' }
+  }
+  const productEntries = order.products.split(';').map(value => value.trim()).filter(Boolean)
+  const quantityEntries = order.quantities.split(';').map(value => value.trim()).filter(Boolean)
+  if (productEntries.length !== quantityEntries.length ||
+      quantityEntries.some(value => !/^\d+$/.test(value) || Number(value) <= 0)) {
+    return { status: 'staff_check', reason: 'order_product_quantity_mismatch' }
   }
   const snapshot = parseOrderSnapshot(order.orderLineSnapshotJson)
   if (!snapshot || snapshot.currency !== order.currency ||
+      snapshot.lines.length !== productEntries.length ||
       Math.abs(snapshot.goodsSubtotal - order.goodsSubtotal) > 0.000001 ||
       Math.abs(snapshot.deliveryFee - order.deliveryFee) > 0.000001 ||
-      Math.abs(snapshot.total - order.total) > 0.000001) {
+      Math.abs(snapshot.total - order.total) > 0.000001 ||
+      snapshot.lines.some((line, index) =>
+        line.quantity !== Number(quantityEntries[index]) ||
+        line.productName !== productEntries[index]
+      )) {
     return { status: 'staff_check', reason: 'order_snapshot_mismatch' }
   }
   try {
