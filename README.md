@@ -27,28 +27,28 @@ This repository contains a source reconstruction and implementation adapters for
 
 ## Important remaining gaps
 
-- The repository is not yet linked to the existing Development Bot through ADK Dev Console/CLI. Runtime action bindings therefore have not been exercised from the ADK source runtime.
+- The repository is not persistently linked to the existing Development Bot through a local ADK CLI environment. A manual GitHub Actions workflow now performs an ephemeral `adk link --local` to the existing Production + Development Bot IDs and runs `adk check` / `adk build`; it requires a temporary `BOTPRESS_TOKEN` Actions secret and has not yet been run.
 - The Orders append action has not been executed. No Production Sheet cell has been written.
 - Payment rows have not been read; no payment status has been changed. Staff Confirm/Reject and Telegram Test Payment remain explicitly untested.
-- The invoice source gate exists in ADK source, but the deployed Cloudflare Worker still accepts caller-supplied invoice lines/payment fields and does not independently verify Orders column T and the Payments sheet. The test Worker `/invoice` route has the same trust gap; do not use it for real invoices.
+- Trusted invoice verification is now staged in `apps-script/Code.gs`, `apps-script/Invoice.gs`, and `workers/shwe-mya-invoice/worker.js`. The Apps Script endpoint re-reads Orders T + the matching staff-verified Paid Payments row; the Worker accepts only Order ID + Payment ID and validates the returned snapshot. This code is not deployed yet. Keep the current Production Worker invoice route disabled for real invoices until Apps Script and Worker updates are deployed in sequence.
 - Test Worker `/test/pdf` and R2 E2E remain untested. The route requires the Worker API secret (`X-API-Key` or Bearer); the secret value is not exposed to this runtime. The test Worker has a separate test R2 bucket and no Production Apps Script URL binding.
-- Google Drive product image customer-accessibility and Messenger image attachment delivery are not verified. No Drive sharing permissions were changed.
+- Private Drive product image retrieval and Messenger attachment delivery are now staged in Apps Script + Worker source. Apps Script reads only the exact Products SKU's private Drive file, returns image bytes to the authenticated Worker, and never changes Drive permissions. The Worker route is restricted to the test PSID captured in Apps Script and enforces the Messenger 24-hour window. The route is not deployed or connected to a Botpress tool yet.
 - The user confirmed there is no separate Test Facebook Page; only the Production Page is connected in Botpress. The sole authorized test recipient is **Thae Ei Sung Acc**; do not assume the earlier label “The Ei Aung Test Account” refers to the same person. The user reports that Thae Ei Sung Acc's latest message says they want to buy, but this does not establish a Messenger PSID. Development Messenger remains configured-but-disabled and Production Messenger has no published agent. Do not publish/enable the Production Bot for isolated testing because it could affect all customer conversations. No outbound Messenger message was sent.
-- The deployed Meta webhook Worker currently relays sender PSID + last-message timestamp to Apps Script and forwards payment-proof image metadata; it does not relay customer message text to Botpress. Inbound text routing to Botpress remains an integration gap.
+- The current deployed Meta webhook Worker relays PSID + last-message timestamp and payment-proof image metadata; it does not relay customer message text to Botpress. The new source adds an exact-message + exact-profile-name test-recipient PSID capture, but it is not deployed. Inbound text routing to Botpress remains an integration gap.
 - One harmless Production Draft Preview handover test opened a Desk ticket. Conversation trace did not expose tool-call results, so Telegram notification delivery could not be confirmed. No retry was made.
-- Full-repository typecheck, ADK build and ADK runtime tests remain unverified. A GitHub Actions validation workflow was added to the existing PR branch and triggered once; the job failed with no step records and its log endpoint returned 404, so no successful test/build result can be claimed. The repository still has no lockfile, dependencies remain `latest`, and the repository is not linked to the existing Development Bot.
+- Full-repository typecheck, ADK build and ADK runtime tests remain unverified. Two new GitHub Actions workflows are staged: `validate-source.yml` runs syntax checks, synthetic invoice/image tests, adapter tests and typecheck without credentials; `validate-adk.yml` performs ephemeral ADK link/check/build with a temporary `BOTPRESS_TOKEN`. The earlier runner failure had no step records/logs; the new source workflow is awaiting its first run. The repository still has no lockfile and dependencies remain `latest`.
 
 ## Safety and cost controls
 
-- No Production Sheet writes, payment changes, customer orders, invoices, Messenger outbound messages, or Drive permission changes.
+- No Production Sheet writes, payment changes, customer orders, invoices, Messenger outbound messages, or Drive permission changes. Apps Script and Worker changes remain source-only in the Draft PR.
 - No Telegram Test Payment or staff Confirm/Reject test.
-- No Botpress publish/deploy, Cloudflare deployment, GitHub Actions, or Codespaces.
+- No Botpress publish/deploy, Cloudflare deployment, or Codespaces. GitHub Actions workflows were added to the Draft PR branch; the source-validation workflow has not yet returned a run.
 - The existing production agent remains unpublished/unmodified by deployment. Product Inquiry draft safety rules were updated only in Draft.
 - Do not create another Botpress bot; the Free workspace quota is already 3/3 bots.
 
 ## Cloudflare invoice Workers
 
-Both `shwe-mya-invoice` (production) and `shwe-mya-invoice-test` (test) are deployed with Browser Rendering and separate R2 buckets. Both contain PDF rendering and Messenger attachment sending code. The test Worker does not have the production Apps Script webhook URL binding. A trusted Orders T + Payments verification payload still needs to be connected and independently checked by the Worker.
+Both `shwe-mya-invoice` (production) and `shwe-mya-invoice-test` (test) are deployed with Browser Rendering and separate R2 buckets. The repository now contains the retrieved Production Worker source plus staged trusted invoice and private image attachment changes. No Worker deployment has been made. The Test Worker still has no Production Apps Script URL binding.
 
 ## Official references
 
