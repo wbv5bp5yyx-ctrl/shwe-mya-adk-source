@@ -133,7 +133,7 @@ The Production Worker must have its existing secrets `APPS_SCRIPT_EXEC_URL` (the
 - The fixed-row `inspectTestOrder()` diagnostic was removed.
 - `setTelegramWebhook()` no longer contains a hard-coded Apps Script deployment URL.
 - Added offline test scripts for the Invoice.gs Worker transport and static Apps Script deployment safety. They are wired into `npm run test:adapters`.
-- Source syntax and a small isolated Invoice.gs transport smoke test passed in the current review. The full Node dependency install, complete repository test suite, Apps Script runtime, Worker integration, and production deployment remain unverified.
+- Code.gs, Invoice.gs and Worker source syntax compilation passed in the current review. Isolated mocked Apps Script tests passed for a valid trusted invoice, wrong-secret rejection, T-column enforcement, pending-payment rejection and amount-mismatch rejection; Invoice.gs Worker transport/configuration smoke tests also passed. The full Node dependency install, complete repository test suite, actual Apps Script runtime, Worker integration and production deployment remain unverified.
 
 ### Safe deployment order
 
