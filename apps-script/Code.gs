@@ -825,7 +825,7 @@ function handleMetaMessengerActivity_(payload) {
   if (psids.length) {
     const cache = CacheService.getScriptCache();
     psids.forEach(function (psid) {
-      cache.put('META_LAST_ACTIVITY_' + psid, String(latestByPsid[psid].getTime()), 86400);
+      cache.put('META_LAST_ACTIVITY_' + psid, String(latestByPsid[psid].getTime()), 21600);
     });
   }
   if (!psids.length) {
@@ -920,7 +920,7 @@ function isCurrentStaffGroupMember_(chatId, userId) {
 
 /**
  * Returns the cached timestamp of the last verified inbound message for a PSID.
- * Cache TTL is 24 hours; no message text or profile data is stored.
+ * Cache TTL is 6 hours (Apps Script cache limit); no message text or profile data is stored.
  */
 function getMessengerActivity_(payload) {
   const expectedSecret = String(PropertiesService.getScriptProperties().getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '');
