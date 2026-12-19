@@ -109,7 +109,7 @@ export class GoogleSheetsOrderStore implements OrderStore {
       return { ok: false, reason: 'unavailable' }
     }
     if (!Array.isArray(matches) || matches.some(match =>
-      !match || !Number.isSafeInteger(match.rowNumber) || !Array.isArray(match.values) || match.values.length < 20
+      !match || !Number.isSafeInteger(match.rowNumber) || !Array.isArray(match.values) || match.values.length < 18
     )) return { ok: false, reason: 'invalid_response' }
 
     for (const match of matches) {
