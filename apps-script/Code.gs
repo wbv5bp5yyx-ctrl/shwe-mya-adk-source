@@ -592,7 +592,7 @@ function handleMetaPaymentProof_(payload) {
   const imageUrl = String(payload && payload.imageUrl || '').trim();
   const messageId = String(payload && payload.messageId || '').trim();
   const timestamp = Date.parse(String(payload && payload.timestamp || ''));
-  if (!/^\\d{5,30}$/.test(psid)) throw new Error('Invalid Messenger PSID.');
+  if (!/^\d{5,30}$/.test(psid)) throw new Error('Invalid Messenger PSID.');
   if (!Number.isFinite(timestamp) || timestamp <= 0 || timestamp > Date.now() + 5 * 60 * 1000) {
     throw new Error('Invalid or future Meta payment-proof timestamp.');
   }
