@@ -55,8 +55,8 @@
 
 ## Messenger and Telegram checks
 
-- Two inbound test Messenger messages appeared in the Development Bot conversation history. The bot did not send a reply.
-- Development Messenger channel remains configured-but-disabled; production Messenger channel state reports delivery enabled but no published agent. Therefore inbound receipt is observed, but outbound Messenger E2E is not passed.
+- Two inbound messages from the user's test account were previously observed in Development Bot conversation history. The bot did not send a reply. The user has now clarified that no separate Test Facebook Page exists; only the Production Page is connected.
+- Development Messenger remains configured-but-disabled; Production Messenger reports delivery enabled but no published agent. The user authorizes messages to The Ei Aung Test Account only. Do not publish/enable the Production Bot for testing because that could affect other customer conversations. Outbound Messenger E2E is not passed.
 - One harmless Production Draft Preview request for a human opened a Desk ticket. The trace recorded `ticket_opened`, but tool-call coverage was unavailable; Telegram notification delivery is not confirmed. No retry was made.
 - No outbound Messenger message, Telegram Test Payment, or staff Confirm/Reject test was performed.
 
@@ -88,7 +88,7 @@
 4. Do not read Payments rows or test payment decisions until separately authorized; keep staff verification in the trusted staff workflow.
 5. Connect the immutable snapshot + staff-verified payment invoice gate to the test Worker, then test PDF/R2 in the test environment.
 6. Verify Drive image access without changing permissions; implement a private image relay/Messenger attachment path.
-7. Confirm which test Page is connected to the Development Bot, enable the test channel only with explicit test-Page scope, and complete outbound reply/image E2E without publishing to the production Page.
+7. No separate Test Page exists. Build a direct Messenger test-send path restricted to The Ei Aung Test Account's PSID on the Production Page; do not publish/enable the Production Bot. This allowlist path is not implemented yet.
 8. Verify Telegram staff notification from an observable tool result; do not retry an uncertain notification.
 
 ## Safety and cost controls
