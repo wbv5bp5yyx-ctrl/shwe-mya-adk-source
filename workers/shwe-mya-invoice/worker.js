@@ -200,19 +200,18 @@ async function sendProductImageToMessenger(env, requestData) {
   if (!validId(sku)) {
     return { status:400, body:{error:'A valid SKU is required.'} };
   }
-  // Never accept a recipient from the bot or model. Resolve the one approved
-  // test PSID from Apps Script and keep this route test-recipient-only.
-  const recipient = await callAppsScriptEvent(env, {event:'get_test_recipient_psid'});
-  if (!recipient.ok || !recipient.data.psid) {
-    return { status:403, body:{error:'The approved Messenger test recipient has not been verified yet.',reason:recipient.reason || recipient.data?.reason || null} };
-  }
-  const psid = String(recipient.data.psid).trim();
+  // Accept only the Messenger sender ID carried in the signed Botpress event.
+  // Apps Script independently verifies that this PSID recently messaged this Page;
+  // it is not enough for a caller to submit an arbitrary numeric recipient ID.
+  const psid = String(requestData && requestData.psid || '').trim();
   if (!/^\d{5,30}$/.test(psid)) {
-    return { status:403, body:{error:'The stored test recipient is invalid.'} };
+    return { status:400, body:{error:'A valid Messenger sender PSID is required.'} };
   }
 
   const activity = await callAppsScriptEvent(env, {event:'get_messenger_activity', psid:psid});
-  if (!activity.ok) return { status:activity.status, body:{error:activity.error,reason:activity.reason || null} };
+  if (!activity.ok || !activity.data || String(activity.data.psid || '') !== psid) {
+    return { status:403, body:{error:'The Messenger sender could not be verified from recent Page activity.',reason:activity.reason || activity.data?.reason || null} };
+  }
   const windowCheck = checkMessengerWindow(activity.data);
   if (!windowCheck.ok) return { status:windowCheck.status, body:{error:windowCheck.error} };
 
