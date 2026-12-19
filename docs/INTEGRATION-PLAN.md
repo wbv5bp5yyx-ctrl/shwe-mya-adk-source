@@ -105,3 +105,40 @@ Only header rows were read for Orders and Payments. Payment records and customer
 - `.github/workflows/validate-source.yml` is a credential-free workflow for syntax checks, synthetic invoice/image tests, adapter tests and TypeScript typecheck.
 - `.github/workflows/validate-adk.yml` is a manual workflow for temporary Botpress login, ephemeral `adk link --local` to the existing bots, `adk check` and `adk build`. It requires the GitHub Actions secret `BOTPRESS_TOKEN`; it contains no deploy step.
 - The credential-free `validate-source.yml` workflow was triggered 12 times during branch updates and every run failed before any step; jobs have no step records and log endpoints return 404, so no test assertion result is available. The workflow is now manual-only to avoid repeated runner failures. The manual `validate-adk.yml` workflow has not been run. This appears to be a GitHub Actions runner/permissions issue. The user should check repository Settings → Actions → General → Actions permissions, then manually start `Validate source and tests`; add a temporary Botpress token only for the ADK workflow.
+
+
+## Apps Script deployment configuration — 2026-12-19
+
+The Apps Script source package is still staged and has not been installed or deployed to the live Apps Script project.
+
+### Required Script Properties
+
+Set these in the existing Apps Script project's Script Properties without sharing their values in chat or source control:
+
+- `APPS_SCRIPT_WEBHOOK_SECRET`: must match the Cloudflare Worker's `APPS_SCRIPT_WEBHOOK_SECRET`.
+- `HANDOVER_WEBHOOK_SECRET`: the separate shared key used only by the fixed Botpress human-handover alert.
+- `STAFF_BOT_TOKEN`: existing staff Telegram bot token.
+- `CHAT_ID`: existing Shwe & Mya staff group chat ID.
+- `INVOICE_WORKER_URL`: exactly `https://shwe-mya-invoice.tz94s44kjv.workers.dev`.
+
+`TELEGRAM_WEBHOOK_SECRET` is generated automatically by `setTelegramWebhook()`; do not manually invent or copy it. The function now obtains the deployed Web App URL from `ScriptApp.getService().getUrl()`, so no deployment URL is hard-coded in source. Run `setTelegramWebhook()` once after deploying the Apps Script Web App version.
+
+### Required Cloudflare Worker configuration
+
+The Production Worker must have its existing secrets `APPS_SCRIPT_EXEC_URL` (the deployed Apps Script Web App URL) and `APPS_SCRIPT_WEBHOOK_SECRET` configured, plus the already-required Meta secrets and Browser/R2 bindings. Do not copy secret values into this repository or Notion.
+
+### Source safety and tests
+
+- `getVerifiedInvoiceData_()` now fails closed unless `Order Line Snapshot JSON` remains in Orders column T.
+- The fixed-row `inspectTestOrder()` diagnostic was removed.
+- `setTelegramWebhook()` no longer contains a hard-coded Apps Script deployment URL.
+- Added offline test scripts for the Invoice.gs Worker transport and static Apps Script deployment safety. They are wired into `npm run test:adapters`.
+- Source syntax and a small isolated Invoice.gs transport smoke test passed in the current review. The full Node dependency install, complete repository test suite, Apps Script runtime, Worker integration, and production deployment remain unverified.
+
+### Safe deployment order
+
+1. Reconcile PR #2 with the current `main` branch and review the merge state.
+2. Install both `Code.gs` and `Invoice.gs` together in the existing Apps Script project.
+3. Set the required Script Properties, deploy a new Web App version, then run `setTelegramWebhook()` once.
+4. Verify the Apps Script Web App URL and authenticated Worker callback before any Production Worker update.
+5. Deploy the Worker only after explicit production approval; keep Botpress unpublished until the owner approves live Page impact.
