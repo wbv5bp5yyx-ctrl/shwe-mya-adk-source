@@ -9,4 +9,5 @@ assert.match(source, /oi\['Order Line Snapshot JSON'\]\s*!==\s*19/);
 assert.match(source, /function\\s+inspectBackendConfiguration\\s*\\(/);
 assert.match(source, /function\\s+testStaffTelegramNotification\\s*\\(/);
 assert.match(source, /STAFF_TELEGRAM_TEST_STATUS/);
-console.log('Apps Script deployment and invoice safety checks passed (7 assertions).');
+assert.match(source, /staffNotificationTriggerCount/);
+console.log('Apps Script deployment and invoice safety checks passed (8 assertions).');
