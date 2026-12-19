@@ -36,9 +36,9 @@
 - Exact pinned runtime/toolchain versions and lockfile.
 - ADK CLI / Dev Console link between this repository and the development copy.
 - A test Facebook Page and a test spreadsheet configured in the development copy.
-- Google Sheets runtime adapter and verified action schemas.
+- Google Sheets runtime adapters and verified action schemas. The development integration remains `needs_setup`.
 - Read-only catalog and delivery-rate calls against test data.
-- Order/Payment test sheet adapters, invoice generation, Drive proof storage and seven-day cleanup, Telegram test notification, and human handover.
+- Concrete Order/Payment sheet adapters, PDF invoice generation/delivery, Drive proof storage and seven-day cleanup, Telegram test notification, and live human-handover integration.
 - Automated tests/evals and development-bot validation.
 
 ## Safety and cost controls
