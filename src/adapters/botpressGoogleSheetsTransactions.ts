@@ -1,7 +1,10 @@
 import { actions } from '@botpress/runtime'
-import type {
-  GoogleSheetsTransactionClient,
-  GoogleSheetsTransactionConfig,
+import {
+  GoogleSheetsOrderSnapshotReader,
+  GoogleSheetsOrderStore,
+  GoogleSheetsPaymentReader,
+  type GoogleSheetsTransactionClient,
+  type GoogleSheetsTransactionConfig,
 } from './googleSheetsTransactions'
 
 /**
@@ -53,19 +56,12 @@ export function createBotpressGoogleSheetsTransactionClient(): GoogleSheetsTrans
   }
 }
 
-/** Convenience factory for the two transaction readers/writers. */
+/** Build the concrete adapters using the verified Botpress action boundary. */
 export function createBotpressGoogleSheetsTransactions(config: GoogleSheetsTransactionConfig) {
-  // Import lazily from the adapter module to keep the action boundary narrow.
   const client = createBotpressGoogleSheetsTransactionClient()
   return {
-    orders: new (class {
-      readonly store
-      readonly snapshots
-      constructor() {
-        // Kept in this factory so callers do not need to construct a client.
-        this.store = client
-        this.snapshots = config
-      }
-    })(),
+    orders: new GoogleSheetsOrderStore(client, config),
+    orderSnapshots: new GoogleSheetsOrderSnapshotReader(client, config),
+    payments: new GoogleSheetsPaymentReader(client, config),
   }
 }
