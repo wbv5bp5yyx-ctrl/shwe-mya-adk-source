@@ -55,8 +55,9 @@
 
 ## Messenger and Telegram checks
 
-- Two inbound messages from the user's test account were previously observed in Development Bot conversation history. The bot did not send a reply. The user has now clarified that no separate Test Facebook Page exists; only the Production Page is connected.
-- Development Messenger remains configured-but-disabled; Production Messenger reports delivery enabled but no published agent. The user authorizes messages to The Ei Aung Test Account only. Do not publish/enable the Production Bot for testing because that could affect other customer conversations. Outbound Messenger E2E is not passed.
+- Two inbound messages were observed in Development Bot conversation history on 2026-12-19, but neither trace contained a display name or Messenger PSID, so they cannot be attributed to the authorized test recipient. The user clarified that no separate Test Facebook Page exists; only the Production Page is connected. The user reports that Thae Ei Sung Acc's latest Page message says they want to buy; this statement does not itself identify a Botpress conversation or PSID.
+- Development Messenger remains configured-but-disabled; Production Messenger reports delivery enabled but no published agent. The sole authorized test recipient is Thae Ei Sung Acc; do not assume the earlier label “The Ei Aung Test Account” is the same identity. Do not publish/enable the Production Bot for testing because that could affect other customer conversations. Outbound Messenger E2E is not passed.
+- The deployed Meta webhook Worker relays PSID + timestamp activity to Apps Script and payment-proof image metadata; it does not forward inbound message text to Botpress. The customer-message relay to Botpress remains incomplete.
 - One harmless Production Draft Preview request for a human opened a Desk ticket. The trace recorded `ticket_opened`, but tool-call coverage was unavailable; Telegram notification delivery is not confirmed. No retry was made.
 - No outbound Messenger message, Telegram Test Payment, or staff Confirm/Reject test was performed.
 
@@ -78,7 +79,7 @@
   - Payments A:L mapping and fail-closed staff-verified Paid requirement.
   - Orders T snapshot lookup and invoice gate.
 - The committed `test:adapters` script has not yet been run against the full repository/dependency installation.
-- Full-repository typecheck, ADK build, ADK runtime test and end-to-end invoice/Messenger tests remain unverified.
+- Full-repository typecheck, ADK build, ADK runtime test and end-to-end invoice/Messenger tests remain unverified. A GitHub Actions validation workflow was added to the existing PR branch; its first run failed with no step records and unavailable logs, so it provides no validation result yet.
 
 ## Remaining blockers
 
@@ -95,5 +96,5 @@
 
 - No Production Sheet writes, order/payment changes, customer invoices, Drive permission changes or outbound Messenger messages.
 - No Telegram Test Payment or staff Confirm/Reject test.
-- No Botpress publish/deploy, Cloudflare deployment, GitHub Actions or Codespaces.
+- No Botpress publish/deploy, Cloudflare deployment or Codespaces. One GitHub Actions validation workflow was added to the existing PR branch; no deployment workflow was created.
 - PR #2 remains Draft and unmerged.
