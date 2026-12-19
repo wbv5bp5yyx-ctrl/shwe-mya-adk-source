@@ -169,11 +169,12 @@ The Production Worker must have its existing secrets `APPS_SCRIPT_EXEC_URL` (the
 - Botpress MCP refuses credentials in HTTP tool headers/query parameters; the tool currently has `authType: none`. Configure API-key authentication in the Botpress Tools editor using the dedicated Worker key before executing it. Do not make the endpoint public or put the key in the request body.
 - The approved test account must send the exact opt-in phrase again after the Apps Script and Worker are deployed so the new webhook captures the test PSID and recent Messenger activity. Do not send an image before that capture.
 
-### Messenger → Botpress inbound text relay
+### Messenger native inbound channel and publication boundary
 
-- Current Worker verifies Meta signatures and relays Messenger activity/proof images to Apps Script, but it does not forward general message text into the Botpress runtime.
-- Botpress's Runtime API requires a Bot Access Key or another authorized Bearer token and the correct Messenger integration identity/tags; the Botpress MCP does not expose the native Messenger integration webhook URL or an API-key creation/configuration action. The Chat API requires the Botpress Chat integration and its webhook ID, which is not present in the available integration catalog.
-- Do not guess an integration alias, channel tag schema, webhook URL or token. To finish this relay, the owner must provide the native Botpress Messenger webhook URL or configure a Bot Access Key in Cloudflare as a secret after confirming the correct integration identity. No token should be pasted into chat or committed to the repo.
+- The Cloudflare Worker Meta webhook forwards sender PSID/timestamp activity and payment-proof image metadata to Apps Script. It does not forward general customer message text.
+- Botpress channel readback reports Messenger `delivery_enabled_no_published_agent`. Live Botpress conversation history contains inbound user messages dated 2026-12-15 whose channel is recorded as `unknown`, followed by a temporary-unavailable agent response. This indicates a native inbound path may already deliver to Botpress, but the available connector cannot prove those messages came through Messenger specifically.
+- Do not create a second Worker-to-Botpress relay unless a later live trace proves the native route is not working. The connected Botpress integration catalog does not expose a supported Webhook/Messenger integration for this purpose; do not guess any endpoint or credential.
+- The missing published agent definition explains why Botpress did not respond. Publishing would activate the agent for all Page conversations, not only the approved test account. Keep production publish approval-gated until the owner explicitly authorizes production-wide activation or an isolated test Page/recipient gate is available.
 
 ### Live operation boundaries
 
