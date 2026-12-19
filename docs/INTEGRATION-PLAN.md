@@ -6,7 +6,8 @@
 - Google Sheets integration is installed and connected.
 - The selected spreadsheet identity has been confirmed in Development Preview.
 - Read-only Products, Delivery Rate, Orders-header and Payments-header checks have been executed. No Orders or Payments transaction rows were read and no Production Sheet writes were made.
-- The user confirmed there is no separate Test Facebook Page; only the Production Page is connected. The user authorizes test messages to The Ei Aung Test Account only; do not message any other customer conversation. Development Messenger remains configured-but-disabled and Production Messenger has no published agent. Do not publish/enable Production Bot for testing because it could affect all customer conversations.
+- The user confirmed there is no separate Test Facebook Page; only the Production Page is connected. The sole authorized test recipient is Thae Ei Sung Acc; do not assume the earlier label “The Ei Aung Test Account” is the same identity. The user reports that Thae Ei Sung Acc's latest message says they want to buy, but this does not establish a Messenger PSID. Development Messenger remains configured-but-disabled and Production Messenger has no published agent. Do not publish/enable Production Bot for testing because it could affect all customer conversations.
+- The deployed Meta webhook Worker currently forwards sender PSID + last-message timestamp to Apps Script and payment-proof image metadata; it does not forward inbound message text to Botpress. The customer-message relay to Botpress remains incomplete.
 - Telegram handover Preview created one Desk ticket; the trace did not expose tool-call results, so Telegram notification delivery remains unverified. Do not retry an uncertain notification.
 
 ## Verified Google Sheets schema and rules
@@ -62,7 +63,7 @@ Only header rows were read for Orders and Payments. Payment records and customer
 ## Safe next sequence
 
 1. Link the repository to the existing Development Bot via ADK Dev Console/CLI. This creates the generated local project/dependency metadata; do not create a new bot.
-2. Run `npm run test:adapters` in an approved Node.js 22+ environment. Then run full repository typecheck and the official ADK validation/build workflow. No GitHub Actions or Codespaces unless explicitly approved.
+2. A non-deploying GitHub Actions validation workflow has now been added to this branch. Its first run failed with no step records and the log endpoint returned 404; no typecheck/build result is confirmed. Diagnose the runner failure before relying on CI. Do not use Codespaces.
 3. Verify the generated `actions.gsheets` namespace and the actual `appendValues` result contract before enabling order persistence. Never test an append against Production.
 4. Implement test-only order persistence with an approved isolated test spreadsheet if one is provided. Do not use Production Orders for fake test orders.
 5. Keep Payment status changes staff-only. Do not test Telegram Test Payment or staff Confirm/Reject.
@@ -70,12 +71,12 @@ Only header rows were read for Orders and Payments. Payment records and customer
 7. The test Worker `/test/pdf` route is protected by the Worker API secret and writes a fixed test PDF to the test R2 bucket. Verify it only after the API key is safely available; do not use Production invoice data.
 8. Inspect the matched Drive image's access without changing sharing permissions. Build a private image relay or approved Messenger attachment path; never make the folder public without client approval.
 9. Verify Telegram staff notification through an observable result. The only permitted test payload remains exactly `{"event":"human_handover"}`, one attempt, no customer data, no retry.
-10. There is no separate Test Page. Complete outbound reply/image E2E only through a direct, PSID-allowlisted path for The Ei Aung Test Account on the Production Page; never enable/publish the Production Bot or message other conversations for this test. The PSID allowlist and safe send path are not implemented yet.
+10. There is no separate Test Page. Complete outbound reply/image E2E only through a direct, PSID-allowlisted path for Thae Ei Sung Acc on the Production Page; never enable/publish the Production Bot or message other conversations for this test. The PSID allowlist and safe send path are not implemented yet.
 
 ## Safety boundaries
 
 - No Production Sheet writes, transaction-row reads, payment status changes, order creation, invoice sends, Drive permission changes or customer Messenger outbound messages.
 - No Telegram Test Payment or staff Confirm/Reject tests.
-- No Botpress publish/deploy, Cloudflare deployment, GitHub Actions or Codespaces.
+- No Botpress publish/deploy, Cloudflare deployment or Codespaces. One GitHub Actions validation workflow was added to the existing PR branch; no deployment workflow was created.
 - The existing production agent remains separate; draft safety rules were updated but not published.
 - PR #2 remains Draft and unmerged.
