@@ -44,6 +44,9 @@ jobs:
       - name: Syntax-check Cloudflare Worker source
         run: node --check --input-type=module < workers/shwe-mya-invoice/worker.js
 
+      - name: Test trusted Apps Script invoice gate
+        run: node scripts/test-verified-invoice.js
+
       - name: Run adapter tests
         run: npm run test:adapters
 
