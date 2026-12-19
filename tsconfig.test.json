@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "outDir": ".test-dist",
+    "rootDir": ".",
+    "types": []
+  },
+  "include": [
+    "src/adapters/googleSheetsReaders.ts",
+    "src/adapters/googleSheetsTransactions.ts",
+    "src/adapters/botpressGoogleSheets.ts",
+    "src/adapters/botpressGoogleSheetsTransactions.ts",
+    "src/domain/catalog.ts",
+    "src/domain/checkout.ts",
+    "src/domain/delivery.ts",
+    "src/domain/delivery-row.ts",
+    "src/domain/invoice.ts",
+    "src/domain/order-snapshot.ts",
+    "src/domain/payment-lifecycle.ts",
+    "src/domain/product-row.ts",
+    "src/domain/product-search.ts",
+    "src/ports/deliveryRates.ts",
+    "src/ports/handover.ts",
+    "src/ports/invoiceData.ts",
+    "src/ports/orderStore.ts",
+    "src/ports/paymentStore.ts",
+    "src/ports/productCatalog.ts",
+    "src/services/deliveryQuote.ts",
+    "src/services/pendingOrder.ts",
+    "src/services/verifiedInvoice.ts",
+    "tests/types/botpress-runtime.d.ts"
+  ]
+}
