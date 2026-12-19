@@ -1076,7 +1076,13 @@ function getVerifiedInvoiceData_(payload) {
     }
     const phone = oi['Phone Number'] === undefined ? '' : String(orderDisplay[oi['Phone Number']] || '').trim();
     const psid = oi['Messenger PSID'] === undefined ? '' : String(orderDisplay[oi['Messenger PSID']] || '').trim();
-    const lastCustomerAt = oi['Last Customer At'] === undefined ? '' : String(orderDisplay[oi['Last Customer At']] || '').trim();
+    const lastCustomerAtValue = oi['Last Customer At'] === undefined ? '' : orderValues[oi['Last Customer At']];
+    const lastCustomerAtDate = lastCustomerAtValue instanceof Date
+      ? lastCustomerAtValue
+      : new Date(String(lastCustomerAtValue || ''));
+    const lastCustomerAt = Number.isFinite(lastCustomerAtDate.getTime())
+      ? lastCustomerAtDate.toISOString()
+      : '';
 
     return {
       success: true,
