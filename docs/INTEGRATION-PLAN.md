@@ -1,39 +1,34 @@
 # Integration plan and blockers
 
-## Development Bot created
+## Development Bot state
 
-A separate Botpress development copy was created from the captured production Draft definition. It is named **Shwe & Mya Development Assistant** in Botpress. This is a cloud-side development copy, not yet linked to this Git repository through the ADK CLI or Dev Console.
+A separate Botpress development copy exists and is named **Shwe & Mya Development Assistant**.
 
-On the development copy only:
-- Google Sheets integration was installed. Its status is `needs_setup`; only the user can complete Google sign-in and configuration.
-- Messenger channel was installed. Its status is `needs_setup`; only the user can complete Meta sign-in and Page selection.
-- The 13 copied production playbooks were removed from this development copy. Their original instructions remain archived in `botpress-snapshot/PLAYBOOKS-01-07.md` and `PLAYBOOKS-08-13.md`.
-- Two copied production HTTP request tools were removed.
-- Instructions and handover settings were replaced with strict development-only guardrails.
-- A search of the development definition returned no matches for the private Production spreadsheet ID or the removed HTTP tool identifiers.
-- No production spreadsheet was read or written. No Messenger or Telegram message was sent.
+Verified on 2026-12-19:
+- Google Sheets integration is installed and reports `liveStatus: connected`.
+- Read actions `getSelectedSpreadsheets`, `getAllSheetsInSpreadsheet`, `getValues`, and `findRows` are enabled and pass readiness checks.
+- Those checks were not executions; no actual spreadsheet data read has yet been verified in this workflow.
+- Messenger and Telegram channels remain configured-but-disabled. Their published channel definitions are missing.
+- Messenger integration actions being ready does not mean Messenger can receive or send customer messages.
+- Telegram action inventory currently exposes typing indicators only, not a send-message action.
 
-## Current Studio Draft evidence
+## Safe implementation sequence
 
-Read-only inspection of the original Botpress Draft (revision 1797527307500) showed Google Sheets actions in its metadata, but those actions were not executable through the copied agent until the new agent's own integration setup is completed.
-
-The new development copy has its own integrations and credentials. Production integrations and channel connections were not copied.
-
-## Required user-side setup
-
-1. Open the [Development Bot Messenger setup page](https://viber.botpress.cloud/w/wkspace_01M9HX811KXWR2JNK35W4J7X5J/agent/21932bcb-7f8b-4731-bc72-358e1c3d9e0a/build/channels/messenger) and complete Meta sign-in using a **test Facebook Page only**. Do not connect the real Shwe & Mya customer-facing Page to this development bot.
-2. In the development agent, open **Tools → Google Sheets → Configure** and complete Google sign-in.
-3. Select a **test copy** of the Product and Delivery Rate spreadsheets. Do not select the Production spreadsheet while the integration exposes write actions. Keep test credentials in Botpress Cloud, never Git.
-4. Once setup is complete, inspect the generated action names and input/output schemas.
-5. Implement the `ProductCatalogReader` and `DeliveryRateReader` adapters using read-only actions first.
-6. Validate name partial match, category fallback only after a true zero-row result, exact SKU lookup, row mapping, currency, stock, promotion, expiry, and delivery calculations.
-7. Only after those pass, implement order writes, proof storage, staff verification, and Telegram notifications, using test resources only.
-
-If no test Facebook Page or test spreadsheet exists, leave those integrations unconfigured for now. The development bot remains isolated and safe.
+1. Inspect the exact spreadsheet selected in the Development Bot using a read-only action. Confirm that it is an approved development/test spreadsheet before reading row data. Do not select or read the Production spreadsheet as a substitute.
+2. Inspect the Products tab and A:M shape and Delivery Rate tab A:F shape using read-only actions only.
+3. Confirm the integration action input/output schemas and the supported ADK runtime invocation mechanism. The MCP metadata currently exposes action names and readiness, but not the JSON input/output schema or an execution tool. Do not invent either.
+4. Implement the concrete read-only `ProductCatalogReader` and `DeliveryRateReader` adapters once the runtime invocation contract is established.
+5. Validate exact SKU, Product Name partial search, Category fallback only after a successful zero-row name result, row mapping, currency, stock, promotion, expiry, and delivery calculations with controlled test data.
+6. Implement Orders A:T append adapter with idempotency, leaving Order ID, Customer ID, and Telegram/User ID blank for staff. Preserve the immutable snapshot in T.
+7. Implement Payments persistence and staff-only verification. A screenshot alone is never Paid; do not run Test Payment or staff Confirm/Reject tests.
+8. Implement PDF invoice generation from the immutable Orders column T snapshot only, gated by a matching staff-verified PaymentRecord.
+9. Implement secure Drive image URL handling and Messenger media sending. Do not make the client's Drive folder public without explicit client approval. Use an authorized test Page/account for E2E.
+10. Implement Telegram staff notification through an approved sender route. Test only a harmless staff-group notification; payload for handover remains exactly `{"event":"human_handover"}`, one attempt, no customer data, no retry.
+11. Pin compatible ADK/TypeScript versions, establish an approved Node.js 22+ environment, install dependencies, run typecheck/build/unit tests, and then isolated E2E tests. Do not use GitHub Actions or Codespaces without explicit approval.
 
 ## ADK source linkage
 
-The repository currently has no `agent.json` or `agent.local.json`. It has not been linked using `adk dev`. Botpress ADK v2 requires Node.js 22+ and a supported package manager; the CLI or Dev Console must establish the dev target and local project link. No Codespaces or GitHub Actions have been used.
+The repository currently has no `agent.json` or `agent.local.json`. It has not been linked using `adk dev`. Botpress ADK v2 requires Node.js 22+ and a supported package manager; the CLI or Dev Console must establish the development target and local project link.
 
 Official references:
 - https://docs.botpress.com/adk-v2/get-started/introduction/
@@ -43,9 +38,9 @@ Official references:
 
 ## Cost and production boundaries
 
-- No GitHub Actions, Codespaces, package installation, build, tests, Cloudflare deployment, or Botpress publish/deploy have been run.
-- Workspace AI spend was unchanged after creating the development copy.
-- The Free workspace bot quota now reports 3/3 used; do not create another bot without first freeing a slot or confirming a plan change.
+- No GitHub Actions, Codespaces, dependency installation, build, tests, Cloudflare deployment, or Botpress publish/deploy have been run.
 - No Production Sheet read or write.
 - No Messenger or Telegram message.
+- No Telegram Test Payment or staff Confirm/Reject test.
 - The existing production agent remains untouched.
+- Do not create another Botpress bot while the Free quota is full.
