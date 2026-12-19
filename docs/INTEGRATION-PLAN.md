@@ -8,7 +8,7 @@
 - Read-only Products, Delivery Rate, Orders-header and Payments-header checks have been executed. No Orders or Payments transaction rows were read and no Production Sheet writes were made.
 - The user confirmed there is no separate Test Facebook Page; only the Production Page is connected. The sole authorized test recipient is Thae Ei Sung Acc; do not assume the earlier label “The Ei Aung Test Account” is the same identity. The user reports that Thae Ei Sung Acc's latest message says they want to buy, but this does not establish a Messenger PSID. Development Messenger remains configured-but-disabled and Production Messenger has no published agent. Do not publish/enable Production Bot for testing because it could affect all customer conversations.
 - The deployed Meta webhook Worker currently forwards sender PSID + last-message timestamp to Apps Script and payment-proof image metadata; it does not forward inbound message text to Botpress. The customer-message relay to Botpress remains incomplete.
-- Telegram handover Preview created one Desk ticket; the trace did not expose tool-call results, so Telegram notification delivery remains unverified. Do not retry an uncertain notification.
+- Telegram handover Preview created one Desk ticket; the trace did not expose tool-call results, so Telegram notification delivery remains unverified. A read-only Telepath archive search for `handover` over 2026-12-18 to 2026-12-20 returned no matches in the saved/imported archive; that limited source does not prove delivery failed. Telepath reports setup incomplete; do not retry until the user checks iPhone Chat Automation.
 
 ## Verified Google Sheets schema and rules
 
@@ -58,12 +58,13 @@ Only header rows were read for Orders and Payments. Payment records and customer
 - Test Worker: `shwe-mya-invoice-test`, R2 `shwe-mya-invoices-test`.
 - Both are deployed and contain Browser Rendering PDF generation, R2 storage and Messenger attachment sending code.
 - The existing Worker invoice endpoint trusts caller-supplied item lines and payment verification fields. It does not independently validate Orders column T or the Payments sheet.
-- No Worker route was invoked and no Worker code, binding, secret, R2 object or deployment was changed in this continuation.
+- The Test Worker settings show a separate test R2 bucket and a bound `APPS_SCRIPT_WEBHOOK_SECRET`, but the secret value is not readable through the current tools. The Test Worker has no `APPS_SCRIPT_EXEC_URL` binding. The protected `/test/pdf` route was not invoked and no test PDF/R2 object was created.
+- Read-only inspection of the deployed Meta webhook code confirms it relays PSID + timestamp activity and payment-proof image metadata to Apps Script, but does not forward inbound message text to Botpress. No Worker code, binding, secret, R2 object or deployment was changed.
 
 ## Safe next sequence
 
 1. Link the repository to the existing Development Bot via ADK Dev Console/CLI. This creates the generated local project/dependency metadata; do not create a new bot.
-2. A non-deploying GitHub Actions validation workflow has now been added to this branch. Its first run failed with no step records and the log endpoint returned 404; no typecheck/build result is confirmed. Diagnose the runner failure before relying on CI. Do not use Codespaces.
+2. A non-deploying GitHub Actions validation workflow has now been added to this branch. Its first run and one rerun both failed with empty step lists; the log endpoint returned 404. No typecheck/build result is confirmed. Diagnose the runner failure before relying on CI. Do not use Codespaces.
 3. Verify the generated `actions.gsheets` namespace and the actual `appendValues` result contract before enabling order persistence. Never test an append against Production.
 4. Implement test-only order persistence with an approved isolated test spreadsheet if one is provided. Do not use Production Orders for fake test orders.
 5. Keep Payment status changes staff-only. Do not test Telegram Test Payment or staff Confirm/Reject.
