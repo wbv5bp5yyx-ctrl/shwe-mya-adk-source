@@ -503,80 +503,36 @@ return ContentService.createTextOutput('OK');
 
 // STAFF_ALLOWED_USER_IDS is no longer used. Payment buttons verify live group membership.
 
-function getOrCreatePaymentProofFolder_() {
-  const props = PropertiesService.getScriptProperties();
-  const storedId = String(props.getProperty('PAYMENT_PROOF_FOLDER_ID') || '').trim();
-  if (storedId) {
-    try { return DriveApp.getFolderById(storedId); }
-    catch (error) { throw new Error('PAYMENT_PROOF_FOLDER_ID exists but the folder is unavailable. Check the folder before replacing the ID.'); }
-  }
-  const folder = DriveApp.createFolder('Shwe & Mya Payment Proofs');
-  props.setProperty('PAYMENT_PROOF_FOLDER_ID', folder.getId());
-  Logger.log('Created private payment-proof folder. Folder ID saved in Script Properties.');
-  return folder;
-}
-
 /**
- * Run once manually after deploying. Creates one daily trigger at approximately
- * 03:00 Asia/Yangon. Only proof files created by this automation are eligible.
- */
-function installPaymentProofCleanupTrigger() {
-  const folder = getOrCreatePaymentProofFolder_();
-  const handler = 'cleanupPaymentProofsOlderThan7Days';
-  const existing = ScriptApp.getProjectTriggers().filter(function (trigger) {
-    return trigger.getHandlerFunction() === handler;
-  });
-  if (!existing.length) {
-    ScriptApp.newTrigger(handler).timeBased().everyDays(1).atHour(3)
-      .inTimezone('Asia/Yangon').create();
-  }
-  Logger.log('7-day proof cleanup configured. Folder ID saved; daily trigger count: ' +
-    Math.max(existing.length, 1));
-  return { success: true, folderConfigured: true, dailyTriggerPresent: true };
-}
-
-/**
- * Moves matching proof images older than seven full days to Drive Trash.
- * Does not permanently delete them and does not touch unrelated folder files.
+ * Legacy cleanup trigger compatibility.
+ * Payment screenshots are no longer stored in Drive. Keep this handler as a
+ * harmless no-op so any previously installed trigger cannot trash old files.
  */
 function cleanupPaymentProofsOlderThan7Days() {
-  const props = PropertiesService.getScriptProperties();
-  const folderId = String(props.getProperty('PAYMENT_PROOF_FOLDER_ID') || '').trim();
-  if (!folderId) throw new Error('PAYMENT_PROOF_FOLDER_ID is missing. Run installPaymentProofCleanupTrigger first.');
-
-  const folder = DriveApp.getFolderById(folderId);
-  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const files = folder.getFiles();
-  let scanned = 0;
-  let trashed = 0;
-  while (files.hasNext()) {
-    const file = files.next();
-    scanned++;
-    const name = String(file.getName() || '');
-    const description = String(file.getDescription() || '');
-    if (name.indexOf('payment-proof-') !== 0 || description.indexOf('SHWE_MYA_PAYMENT_PROOF') !== 0) continue;
-    if (file.isTrashed()) continue;
-    const created = file.getDateCreated();
-    if (created && created.getTime() <= cutoff) {
-      file.setTrashed(true);
-      trashed++;
-    }
-  }
-  Logger.log('Payment proof cleanup: scanned=' + scanned + ', movedToTrash=' + trashed + ', retentionDays=7.');
-  return { success: true, scanned: scanned, movedToTrash: trashed, retentionDays: 7 };
+  Logger.log('Payment-proof Drive cleanup disabled. Existing files were not modified.');
+  return { success: true, disabled: true, filesModified: 0 };
 }
 
 function checkPaymentProofCleanupSetup() {
-  const props = PropertiesService.getScriptProperties();
-  const folderId = String(props.getProperty('PAYMENT_PROOF_FOLDER_ID') || '').trim();
   const triggerCount = ScriptApp.getProjectTriggers().filter(function (trigger) {
     return trigger.getHandlerFunction() === 'cleanupPaymentProofsOlderThan7Days';
   }).length;
-  let folderAvailable = false;
-  if (folderId) {
-    try { DriveApp.getFolderById(folderId); folderAvailable = true; } catch (_) {}
-  }
-  return { folderConfigured: !!folderId, folderAvailable: folderAvailable, cleanupTriggerCount: triggerCount };
+  return {
+    driveProofStorageEnabled: false,
+    legacyCleanupTriggerCount: triggerCount
+  };
+}
+
+/**
+ * Optional manual migration helper. It removes only the obsolete payment-proof
+ * cleanup trigger; it does not delete any Drive folder, file, or Script Property.
+ */
+function removePaymentProofCleanupTrigger() {
+  const triggers = ScriptApp.getProjectTriggers().filter(function (trigger) {
+    return trigger.getHandlerFunction() === 'cleanupPaymentProofsOlderThan7Days';
+  });
+  triggers.forEach(function (trigger) { ScriptApp.deleteTrigger(trigger); });
+  return { success: true, removedTriggers: triggers.length, driveFilesModified: 0 };
 }
 
 function isAllowedMetaImageUrl_(imageUrl) {
@@ -594,14 +550,27 @@ function sendTelegramPhoto_(blob, caption) {
   if (!token || !chatId) throw new Error('STAFF_BOT_TOKEN or CHAT_ID is missing.');
 
   const payload = { chat_id: chatId, photo: blob, caption: String(caption || '').substring(0, 1024) };
-  const response = UrlFetchApp.fetch(
-    'https://api.telegram.org/bot' + token + '/sendPhoto',
-    { method: 'post', payload: payload, muteHttpExceptions: true }
-  );
+  let response;
+  try {
+    response = UrlFetchApp.fetch(
+      'https://api.telegram.org/bot' + token + '/sendPhoto',
+      { method: 'post', payload: payload, muteHttpExceptions: true }
+    );
+  } catch (networkError) {
+    const uncertain = new Error('Telegram sendPhoto network outcome is uncertain: ' +
+      String(networkError.message || networkError).substring(0, 400));
+    uncertain.deliveryUncertain = true;
+    throw uncertain;
+  }
+
   let result = {};
   try { result = JSON.parse(response.getContentText() || '{}'); } catch (_) {}
-  if (response.getResponseCode() < 200 || response.getResponseCode() >= 300 || !result.ok) {
-    throw new Error('Telegram sendPhoto failed: ' + String(result.description || response.getContentText()).substring(0, 500));
+  const status = response.getResponseCode();
+  if (status < 200 || status >= 300 || !result.ok) {
+    const error = new Error('Telegram sendPhoto failed: ' +
+      String(result.description || response.getContentText()).substring(0, 500));
+    if (status >= 200 && status < 300) error.deliveryUncertain = true;
+    throw error;
   }
   return result.result;
 }
@@ -611,6 +580,12 @@ function sendTelegramPhoto_(blob, caption) {
  * associates the image with one unique pending payment by PSID and sends the
  * actual image bytes to the private staff Telegram group. A screenshot is never
  * treated as payment confirmation.
+ */
+/**
+ * Receives a Meta-verified image attachment, matches it to one unique pending
+ * payment where possible, and forwards the actual image bytes directly to the
+ * private staff Telegram group. It never stores the screenshot in Google Drive.
+ * A screenshot is never treated as payment confirmation.
  */
 function handleMetaPaymentProof_(payload) {
   const props = PropertiesService.getScriptProperties();
@@ -623,7 +598,7 @@ function handleMetaPaymentProof_(payload) {
   const imageUrl = String(payload && payload.imageUrl || '').trim();
   const messageId = String(payload && payload.messageId || '').trim();
   const timestamp = Date.parse(String(payload && payload.timestamp || ''));
-  if (!/^\d{5,30}$/.test(psid)) throw new Error('Invalid Messenger PSID.');
+  if (!/^\\d{5,30}$/.test(psid)) throw new Error('Invalid Messenger PSID.');
   if (!Number.isFinite(timestamp) || timestamp <= 0 || timestamp > Date.now() + 5 * 60 * 1000) {
     throw new Error('Invalid or future Meta payment-proof timestamp.');
   }
@@ -637,20 +612,27 @@ function handleMetaPaymentProof_(payload) {
   try {
     const prior = props.getProperty(dedupeKey);
     if (prior && prior !== 'FAILED_RETRYABLE') {
-      return { success: true, duplicate: true, status: prior };
+      if (prior === 'DELIVERY_UNCERTAIN' || prior === 'STORED_TELEGRAM_FAILED') {
+        return {
+          success: false,
+          duplicate: true,
+          status: prior,
+          manualReviewRequired: true,
+          message: 'Telegram delivery outcome is uncertain; do not resend automatically.'
+        };
+      }
+      return { success: true, duplicate: true, status: prior, proofSavedToDrive: false };
     }
     props.setProperty(dedupeKey, 'PROCESSING');
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     if (!ss) throw new Error('The active Production spreadsheet is unavailable.');
 
-    // Link the image only when the Messenger PSID, assigned Order ID and one
-    // pending Payments row are all unambiguous. Still forward a verified image
-    // to staff when it cannot be linked, so the evidence is not silently lost.
+    // Match only when PSID -> one Order ID -> one pending Payments row is unique.
     let orderId = '';
     let customerName = '';
     let pendingPayment = null;
-    let paymentSheet = ss.getSheetByName('Payments');
+    const paymentSheet = ss.getSheetByName('Payments');
     let proofCell = null;
     let amountText = '';
     let currencyText = '';
@@ -669,7 +651,6 @@ function handleMetaPaymentProof_(payload) {
             orderMatches.push({ rowNumber: i + 2, row: row });
           }
         });
-
         if (orderMatches.length === 1) {
           const order = orderMatches[0];
           orderId = String(order.row[oi['Order ID']] || '').trim();
@@ -702,6 +683,7 @@ function handleMetaPaymentProof_(payload) {
       }
     }
 
+    // Download only into memory, validate, then forward directly to Telegram.
     const imageResponse = UrlFetchApp.fetch(imageUrl, {
       method: 'get',
       followRedirects: true,
@@ -725,53 +707,63 @@ function handleMetaPaymentProof_(payload) {
       throw new Error('Payment image must be between 1 byte and 10 MB for Telegram photo delivery.');
     }
 
-    const folder = getOrCreatePaymentProofFolder_();
-    const extension = contentType === 'image/png' ? 'png' : 'jpg';
-    const safeOrderId = (orderId || 'unmatched').replace(/[^A-Za-z0-9_-]/g, '_').substring(0, 60);
-    const safeMessageId = messageId.replace(/[^A-Za-z0-9_-]/g, '_').substring(0, 80);
-    const proofFileName = 'payment-proof-' + safeOrderId + '-' + safeMessageId + '.' + extension;
-    blob.setName(proofFileName);
-    const existingFiles = folder.getFilesByName(proofFileName);
-    const file = existingFiles.hasNext() ? existingFiles.next() : folder.createFile(blob);
-    file.setDescription('SHWE_MYA_PAYMENT_PROOF | Order ID: ' + (orderId || 'UNMATCHED') + ' | Messenger message: ' + messageId);
-
-    let paymentRowLinked = false;
-    if (proofCell && pendingPayment) {
-      const oldReference = String(proofCell.getDisplayValue() || '').trim();
-      const fileReference = 'DRIVE_FILE_ID:' + file.getId();
-      if (oldReference.split(/[;\n]+/).indexOf(fileReference) < 0) {
-        proofCell.setValue(oldReference ? oldReference + '\n' + fileReference : fileReference);
-      }
-      paymentRowLinked = true;
-    }
-
     const caption = '💳 PAYMENT PROOF RECEIVED' +
       '\nOrder ID: ' + (orderId || 'UNMATCHED - STAFF REVIEW REQUIRED') +
       (customerName ? '\nCustomer: ' + customerName : '') +
       (amountText ? '\nAmount: ' + amountText + (currencyText ? ' ' + currencyText : '') : '') +
       '\nMessenger PSID ending: ****' + psid.slice(-4) +
-      '\nPayment row linked: ' + (paymentRowLinked ? 'Yes' : 'No, manual matching required') +
+      '\nPayment row matched: ' + (pendingPayment ? 'Yes' : 'No, manual matching required') +
       '\nStatus: Awaiting staff verification. Screenshot alone is not payment confirmation.';
 
     let telegramMessageId = '';
     try {
       const sent = sendTelegramPhoto_(blob, caption);
       telegramMessageId = String(sent && sent.message_id || '');
+      if (!telegramMessageId) {
+        const uncertain = new Error('Telegram accepted the request but returned no message ID.');
+        uncertain.deliveryUncertain = true;
+        throw uncertain;
+      }
       props.setProperty(dedupeKey, 'SENT');
     } catch (telegramError) {
-      props.setProperty(dedupeKey, 'STORED_TELEGRAM_FAILED');
+      const uncertain = telegramError && telegramError.deliveryUncertain === true;
+      props.setProperty(dedupeKey, uncertain ? 'DELIVERY_UNCERTAIN' : 'FAILED_RETRYABLE');
       try {
-        sendStaffTelegram_('⚠️ PAYMENT PROOF STORED BUT PHOTO DELIVERY FAILED' +
+        sendStaffTelegram_(
+          '⚠️ PAYMENT PROOF PHOTO WAS NOT CONFIRMED IN TELEGRAM' +
           '\nOrder ID: ' + (orderId || 'UNMATCHED') +
-          '\nDrive file ID: ' + file.getId() +
-          '\nReason: ' + String(telegramError.message || telegramError).substring(0, 300));
+          '\nDelivery state: ' + (uncertain ? 'UNCERTAIN - manual review; automatic resend blocked' : 'RETRYABLE - webhook retry may resend') +
+          '\nReason: ' + String(telegramError.message || telegramError).substring(0, 300) +
+          '\nNo Google Drive copy was saved.'
+        );
       } catch (_) {}
       throw telegramError;
     }
 
+    let paymentRowLinked = false;
+    if (proofCell && pendingPayment) {
+      try {
+        const oldReference = String(proofCell.getDisplayValue() || '').trim();
+        const telegramReference = 'TELEGRAM_MESSAGE_ID:' + telegramMessageId;
+        if (oldReference.split(/[;\\n]+/).indexOf(telegramReference) < 0) {
+          proofCell.setValue(oldReference ? oldReference + '\n' + telegramReference : telegramReference);
+        }
+        paymentRowLinked = true;
+      } catch (linkError) {
+        Logger.log('Telegram photo delivered, but Payment Proof Reference could not be updated: ' +
+          String(linkError.message || linkError));
+        try {
+          sendStaffTelegram_('⚠️ PAYMENT PROOF PHOTO WAS DELIVERED, BUT THE PAYMENT ROW REFERENCE COULD NOT BE UPDATED.' +
+            '\nOrder ID: ' + (orderId || 'UNMATCHED') +
+            '\nTelegram message ID: ' + telegramMessageId +
+            '\nPlease match it manually. No Google Drive copy was saved.');
+        } catch (_) {}
+      }
+    }
+
     return {
       success: true,
-      proofStored: true,
+      proofSavedToDrive: false,
       telegramSent: true,
       paymentRowLinked: paymentRowLinked,
       orderId: orderId || null,
