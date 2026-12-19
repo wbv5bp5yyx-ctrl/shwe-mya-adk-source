@@ -20,7 +20,7 @@ function optionalNumber(value: unknown): number | null {
  * J image URL, K weight kg, L currency, M expiry date.
  */
 export function mapProductRow(values: unknown[]): ProductRow | null {
-  if (values.length < 13) return null
+  if (values.length < 12) return null
 
   const sku = cellText(values[0])
   const name = cellText(values[1])
