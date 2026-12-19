@@ -460,7 +460,7 @@ export default {
     const expected = url.pathname === "/send-product-image"
       ? env.BOTPRESS_IMAGE_API_KEY
       : env.APPS_SCRIPT_WEBHOOK_SECRET;
-    const received = request.headers.get("X-API-Key") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const received = request.headers.get("X-API-Key") || url.searchParams.get("X-Api-Key") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!expected || received !== expected) return json({ error: "Unauthorized" }, 401);
     if (request.method === "GET" && url.pathname === "/meta/token-check") { try { return json(await metaTokenStatus(env)); } catch (e) { return json({error:"Meta token check failed",detail:String(e.message || e)},502); } }
     if (request.method === "POST" && url.pathname === "/send-invoice") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendInvoiceToMessenger(env,d); return json(result.body,result.status); }
