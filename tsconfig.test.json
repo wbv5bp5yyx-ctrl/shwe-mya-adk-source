@@ -13,8 +13,6 @@
   "include": [
     "src/adapters/googleSheetsReaders.ts",
     "src/adapters/googleSheetsTransactions.ts",
-    "src/adapters/botpressGoogleSheets.ts",
-    "src/adapters/botpressGoogleSheetsTransactions.ts",
     "src/domain/catalog.ts",
     "src/domain/checkout.ts",
     "src/domain/delivery.ts",
@@ -32,7 +30,6 @@
     "src/ports/productCatalog.ts",
     "src/services/deliveryQuote.ts",
     "src/services/pendingOrder.ts",
-    "src/services/verifiedInvoice.ts",
-    "tests/types/botpress-runtime.d.ts"
+    "src/services/verifiedInvoice.ts"
   ]
 }
