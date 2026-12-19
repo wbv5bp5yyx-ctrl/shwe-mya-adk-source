@@ -451,6 +451,87 @@ function constantTimeStringEqual(a, b) {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+
+async function readOnlyDiagnosticHmacHex_(message,secret) {
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),
+    {name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(message));
+  return Array.from(new Uint8Array(signature)).map(function(value){return value.toString(16).padStart(2,'0');}).join('');
+}
+function readOnlyDiagnosticCanonical_(timestamp,messageSenderPsid,userTagPsid,phone,sku,quantity,deliveryDate) {
+  return [
+    'shwe-mya-readonly-order-diagnostic-v1',
+    String(timestamp),String(messageSenderPsid),String(userTagPsid),
+    String(phone),String(sku),String(quantity),String(deliveryDate)
+  ].join('\n');
+}
+function normalizeReadOnlyDiagnosticPhone_(value) {
+  return String(value||'').replace(/\D/g,'');
+}
+async function handleReadOnlyOrderDiagnostic_(env,data) {
+  const messageSenderPsid=String(data&&data.messageSenderPsid||'').trim();
+  const userTagPsid=String(data&&data.userTagPsid||'').trim();
+  const phone=normalizeReadOnlyDiagnosticPhone_(data&&data.phone);
+  const sku=String(data&&data.sku||'').trim().toUpperCase();
+  const quantity=Number(data&&data.quantity);
+  const deliveryDate=String(data&&data.deliveryDate||'').trim();
+
+  if(!/^\d{5,30}$/.test(messageSenderPsid)||!/^\d{5,30}$/.test(userTagPsid)||
+     messageSenderPsid!==userTagPsid) {
+    return {status:400,body:{success:false,reason:'psid_tags_missing_or_mismatch',readOnly:true}};
+  }
+  if(!/^SM-\d{3}$/.test(sku))return {status:400,body:{success:false,reason:'invalid_sku',readOnly:true}};
+  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)
+    return {status:400,body:{success:false,reason:'invalid_quantity',readOnly:true}};
+  if(!/^\d{7,18}$/.test(phone))return {status:400,body:{success:false,reason:'invalid_phone',readOnly:true}};
+  if(!deliveryDate||deliveryDate.length>40||/[\r\n]/.test(deliveryDate))
+    return {status:400,body:{success:false,reason:'invalid_delivery_date',readOnly:true}};
+  if(!env.APPS_SCRIPT_EXEC_URL||!env.APPS_SCRIPT_WEBHOOK_SECRET)
+    return {status:503,body:{success:false,reason:'apps_script_relay_not_configured',readOnly:true}};
+
+  const timestamp=Date.now();
+  const canonical=readOnlyDiagnosticCanonical_(timestamp,messageSenderPsid,userTagPsid,phone,sku,quantity,deliveryDate);
+  const signature=await readOnlyDiagnosticHmacHex_(canonical,env.APPS_SCRIPT_WEBHOOK_SECRET);
+  let response;
+  try {
+    response=await fetch(env.APPS_SCRIPT_EXEC_URL,{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Cache-Control':'no-store'},
+      body:JSON.stringify({
+        event:'read_only_order_diagnostic',
+        timestamp:timestamp,
+        messageSenderPsid:messageSenderPsid,
+        userTagPsid:userTagPsid,
+        phone:phone,
+        sku:sku,
+        quantity:quantity,
+        deliveryDate:deliveryDate,
+        signature:signature
+      })
+    });
+  } catch (_) {
+    return {status:502,body:{success:false,reason:'apps_script_request_failed',readOnly:true}};
+  }
+  let result;
+  try { result=await response.json(); }
+  catch (_) { return {status:502,body:{success:false,reason:'apps_script_handler_not_deployed_or_invalid_json',readOnly:true}}; }
+  if(!response.ok||!result||result.event!=='read_only_order_diagnostic')
+    return {status:502,body:{success:false,reason:'apps_script_diagnostic_not_confirmed',readOnly:true}};
+  if(result.success!==true) {
+    const reason=String(result.reason||'diagnostic_rejected');
+    return {status:reason==='psid_tags_missing_or_mismatch'?409:403,body:{success:false,reason:reason,psidCheck:result.psidCheck||null,readOnly:true}};
+  }
+  return {
+    status:200,
+    body:{
+      success:true,event:'read_only_order_diagnostic',readOnly:true,
+      headerCheck:result.headerCheck||null,
+      psidCheck:result.psidCheck||null,
+      orderSearch:result.orderSearch||null
+    }
+  };
+}
+
 async function handleMetaWebhook(request, env, url) {
 if(url.pathname!=='/meta/webhook')return null;
 if(request.method==='GET'){const mode=url.searchParams.get('hub.mode')||'',token=url.searchParams.get('hub.verify_token')||'',challenge=url.searchParams.get('hub.challenge')||'';if(mode!=='subscribe'||!challenge||!env.META_VERIFY_TOKEN||!constantTimeStringEqual(token,env.META_VERIFY_TOKEN))return new Response('Forbidden',{status:403});return new Response(challenge,{status:200,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});}
@@ -468,9 +549,9 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "shwe-mya-invoice", status: "ok", pdfBinding: !!env.BROWSER, r2Binding: !!env.INVOICE_BUCKET, authConfigured: !!env.APPS_SCRIPT_WEBHOOK_SECRET, imageAuthConfigured: !!env.BOTPRESS_IMAGE_API_KEY });
     }
-    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image") || (request.method !== "GET" && request.method !== "POST"))
+    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image" && url.pathname !== "/botpress/secure") || (request.method !== "GET" && request.method !== "POST"))
       return json({ error: "Not Found" }, 404);
-    const expected = url.pathname === "/send-product-image"
+    const expected = (url.pathname === "/send-product-image" || url.pathname === "/botpress/secure")
       ? env.BOTPRESS_IMAGE_API_KEY
       : env.APPS_SCRIPT_WEBHOOK_SECRET;
     const expectedKey = String(expected || "").trim();
@@ -479,6 +560,12 @@ export default {
     if (request.method === "GET" && url.pathname === "/meta/token-check") { try { return json(await metaTokenStatus(env)); } catch (e) { return json({error:"Meta token check failed",detail:String(e.message || e)},502); } }
     if (request.method === "POST" && url.pathname === "/send-invoice") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendInvoiceToMessenger(env,d); return json(result.body,result.status); }
     if (request.method === "POST" && url.pathname === "/send-product-image") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendProductImageToMessenger(env,d); return json(result.body,result.status); }
+    if (request.method === "POST" && url.pathname === "/botpress/secure") {
+      let d; try { d=await request.json(); } catch (_) { return json({success:false,reason:"invalid_json",readOnly:true},400); }
+      if (d.action === "send_product_image") { const result=await sendProductImageToMessenger(env,d); return json(result.body,result.status); }
+      if (d.action === "read_only_order_diagnostic") { const result=await handleReadOnlyOrderDiagnostic_(env,d); return json(result.body,result.status); }
+      return json({success:false,reason:"unsupported_action"},400);
+    }
     if (!env.BROWSER || !env.INVOICE_BUCKET) return json({ error: "PDF or R2 binding is unavailable." }, 503);
     if (url.pathname === "/test/pdf") {
       const sample = {
