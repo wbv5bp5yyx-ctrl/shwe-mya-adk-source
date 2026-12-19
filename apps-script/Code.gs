@@ -315,25 +315,6 @@ Logger.log(name + ' tracking columns: ' +
   ));
 });
 }
-function inspectTestOrder() {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet()
-    .getSheetByName('Orders');
-
-  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn())
-    .getDisplayValues()[0];
-
-  const values = sheet.getRange(3, 1, 1, sheet.getLastColumn())
-    .getDisplayValues()[0];
-
-  ['Address', 'Order Status'].forEach(name => {
-    const index = headers.indexOf(name);
-    Logger.log(name + ' column: ' + (index + 1));
-    Logger.log(name + ' value: ' +
-      (index >= 0 ? JSON.stringify(values[index]) : 'HEADER NOT FOUND'));
-  });
-}
-
-
 
 function telegramApi_(method, payload) {
 const token = PropertiesService.getScriptProperties()
@@ -1135,6 +1116,13 @@ function getVerifiedInvoiceData_(payload) {
         requiredPayment.some(function (name) { return pi[name] === undefined; })) {
       return { success: false, authorized: false, reason: 'required_headers_missing' };
     }
+    // The immutable invoice snapshot must remain in Orders column T (20).
+    if (oi['Order Line Snapshot JSON'] !== 19) {
+      return { success: false, authorized: false, reason: 'snapshot_column_not_T' };
+    }
+    if (false) {
+      return { success: false, authorized: false, reason: 'required_headers_missing' };
+    }
 
     const orderMatches = orders.getRange(2, oi['Order ID'] + 1, orderLastRow - 1, 1)
       .createTextFinder(orderId).matchEntireCell(true).findAll();
@@ -1668,7 +1656,7 @@ if (!token) {
 throw new Error('STAFF_BOT_TOKEN is missing.');
 }
 
-const webAppUrl = 'https://script.google.com/macros/s/AKfycbztmeYU_Q7xVo0i0hM-oWL_unoeD1f7ahpQvgMtL_ehdtA7J6rF_cIu1UsreSPVkOwO/exec';
+const webAppUrl = ScriptApp.getService().getUrl();
 
 if (!webAppUrl) {
 throw new Error(
