@@ -41,6 +41,15 @@ The handler uses existing Script Property \`APPS_SCRIPT_WEBHOOK_SECRET\` to veri
 
 **Apps Script deployment is not performed by this repository patch.** The updated Code.gs must be copied/deployed as a new Web App version before the Worker diagnostic can return a confirmed result. No production Sheet operation is run until then.
 
+## Deployment state (2026-12-19)
+
+- Cloudflare Worker Version 17 (`2d1aa0e2-9b18-4a90-8a05-e47fdc8768bc`) is deployed to 100% traffic. Deployment ID: `6f169b22-e102-4807-a620-15572993f1e9`.
+- The deployed Worker retains all prior bindings: Apps Script URL and secret, Botpress image API key, Browser Rendering v2, invoice R2 bucket, Meta App ID/secret, verify token, and Page Access Token.
+- The new route uses the existing Botpress API-key authentication already stored on the current Botpress HTTP tool. No secret was added to a plain header, query string, repository, or chat. The existing key is shared with the product-image route because the MCP cannot create a separate stored API-key credential; the Worker action allowlist keeps the diagnostic branch read-only.
+- Botpress Draft tool `send_product_image_test_recipient_only` was updated to a two-action Worker client; its `authType: apiKey` remains present. Readiness check returned `ready=true`, no issues. Draft revision: `1797696146617`.
+- Draft Playbook 03 now specifies dual PSID tag equality, recent Meta activity validation, exact A:T header gate, snapshot SKU/quantity matching, and no-write behavior. Draft Playbook 01 now passes `action=send_product_image` to preserve the existing image flow.
+- The Worker endpoint is deployed, but the Apps Script Web App still needs the updated Code.gs deployment. The Botpress changes are Draft-only and are not published. No live PSID tag values have yet been compared, no authenticated diagnostic call has been made, and no Production Orders read has been performed.
+
 ## Current customer lookup parameters from the live trace
 
 - SKU: \`SM-008\`
