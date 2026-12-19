@@ -1,9 +1,12 @@
 export interface NewOrderRecord {
-  customerPlatformId: string
+  /** Messenger PSID is taken from the trusted inbound channel context. */
+  messengerPsid: string
   customerName: string
   phone: string
   address: string
-  requestedDeliveryAt: string
+  preferredDeliveryDate: string
+  preferredDeliveryTime: string
+  createdAt: string
   products: string
   quantities: string
   goodsSubtotal: number
@@ -14,7 +17,14 @@ export interface NewOrderRecord {
   orderLineSnapshotJson: string
 }
 
-/** Orders writer contract. Implementations must append a row and persist snapshot in column T. */
+/**
+ * Orders adapter contract. It must append one A:T row without generating an Order ID:
+ * A Order ID blank (staff assigns later); B Customer ID blank; C customer name;
+ * D Telegram/User ID blank; E products; F quantities; G subtotal; H delivery fee;
+ * I total; J address; K Pending; L created time; M/N notification fields;
+ * O phone; P/Q preferred delivery date/time; R Messenger PSID; S Last Customer At;
+ * T immutable order snapshot JSON.
+ */
 export interface OrderStore {
   appendPendingOrder(order: NewOrderRecord, idempotencyKey: string): Promise<
     | { ok: true; rowNumber: number }
