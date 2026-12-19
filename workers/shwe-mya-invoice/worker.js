@@ -547,13 +547,15 @@ export default {
     const webhookResponse = await handleMetaWebhook(request, env, url);
     if (webhookResponse) return webhookResponse;
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ service: "shwe-mya-invoice", status: "ok", pdfBinding: !!env.BROWSER, r2Binding: !!env.INVOICE_BUCKET, authConfigured: !!env.APPS_SCRIPT_WEBHOOK_SECRET, imageAuthConfigured: !!env.BOTPRESS_IMAGE_API_KEY });
+      return json({ service: "shwe-mya-invoice", status: "ok", pdfBinding: !!env.BROWSER, r2Binding: !!env.INVOICE_BUCKET, authConfigured: !!env.APPS_SCRIPT_WEBHOOK_SECRET, imageAuthConfigured: !!env.BOTPRESS_IMAGE_API_KEY, diagnosticAuthConfigured: !!env.READONLY_DIAGNOSTIC_API_KEY });
     }
-    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image" && url.pathname !== "/botpress/secure") || (request.method !== "GET" && request.method !== "POST"))
+    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image" && url.pathname !== "/botpress/secure" && url.pathname !== "/botpress/diagnostic") || (request.method !== "GET" && request.method !== "POST"))
       return json({ error: "Not Found" }, 404);
-    const expected = (url.pathname === "/send-product-image" || url.pathname === "/botpress/secure")
-      ? env.BOTPRESS_IMAGE_API_KEY
-      : env.APPS_SCRIPT_WEBHOOK_SECRET;
+    const expected = url.pathname === "/botpress/diagnostic"
+      ? env.READONLY_DIAGNOSTIC_API_KEY
+      : ((url.pathname === "/send-product-image" || url.pathname === "/botpress/secure")
+        ? env.BOTPRESS_IMAGE_API_KEY
+        : env.APPS_SCRIPT_WEBHOOK_SECRET);
     const expectedKey = String(expected || "").trim();
     const received = getRequestApiKey(request, url);
     if (!expectedKey || !received || !constantTimeStringEqual(received, expectedKey)) return json({ error: "Unauthorized" }, 401);
@@ -565,6 +567,11 @@ export default {
       if (d.action === "send_product_image") { const result=await sendProductImageToMessenger(env,d); return json(result.body,result.status); }
       if (d.action === "read_only_order_diagnostic") { const result=await handleReadOnlyOrderDiagnostic_(env,d); return json(result.body,result.status); }
       return json({success:false,reason:"unsupported_action"},400);
+    }
+    if (request.method === "POST" && url.pathname === "/botpress/diagnostic") {
+      let d; try { d=await request.json(); } catch (_) { return json({success:false,reason:"invalid_json",readOnly:true},400); }
+      const result=await handleReadOnlyOrderDiagnostic_(env,d);
+      return json(result.body,result.status);
     }
     if (!env.BROWSER || !env.INVOICE_BUCKET) return json({ error: "PDF or R2 binding is unavailable." }, 503);
     if (url.pathname === "/test/pdf") {
@@ -619,4 +626,3 @@ export default {
     }
   }
 };
-
