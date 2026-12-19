@@ -130,3 +130,12 @@
 - Botpress channel readback: Messenger is enabled in Draft but Production reports `delivery_enabled_no_published_agent`; no published definition exists. Publish readiness reports no blockers and canPublish=true, but no publish was performed.
 - The Meta webhook Worker still relays activity and payment-proof metadata to Apps Script, not incoming Messenger text to Botpress. Customer-message relay remains incomplete.
 - No new image-tool invocation, Messenger send, Preview chat, production publish, Sheets write, Telegram notification, or GitHub Actions run was performed during this audit.
+
+
+## Relay prerequisites and readiness recheck — 2026-12-19
+
+- Cloudflare Worker settings expose only these secret bindings: `APPS_SCRIPT_WEBHOOK_SECRET`, `BOTPRESS_IMAGE_API_KEY`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, and `PAGE_ACCESS_TOKEN`. There is no `BOTPRESS_BOT_ACCESS_KEY` binding. Secret values were not read.
+- Botpress Runtime API incoming-message creation requires a valid Bot or Integration token, `x-bot-id`, the exact installed integration identity, a defined channel name, and valid user/conversation tags. The available Botpress MCP has no action to read the Messenger integration webhook/configuration identity or create a Bot Access Key. Do not invent the ID, channel schema, webhook URL, or token.
+- Botpress readiness recheck: image tool and handover tool both report `ready: true`, `executed: false`; this is configuration readiness only, not a live request test. Draft publish readiness reports `canPublish: true`, no blockers, revision `1797669471983`; no publish performed.
+- Official Botpress docs confirm Runtime API uses Bot/Integration authentication and incoming messages are created through the installed Integration's Runtime API; official Messenger integration requires a published bot and a configured webhook. See the official documentation links in the chat record.
+- Implementation remains blocked on secure Botpress credentials and exact Messenger integration metadata. Do not store a broad PAT in Cloudflare or publish without separate explicit approval.
