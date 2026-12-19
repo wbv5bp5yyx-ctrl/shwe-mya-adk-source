@@ -958,7 +958,7 @@ function getProductImageData_(payload) {
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss && ss.getSheetByName('Products');
-  if (!sheet || sheet.getLastRow() < 2 || sheet.getLastColumn() < 10) {
+  if (!sheet || sheet.getLastRow() < 2 || sheet.getLastColumn() < 13) {
     return { success: false, authorized: false, reason: 'products_sheet_unavailable' };
   }
   const headers = sheet.getRange(1, 1, 1, 13).getDisplayValues()[0]
