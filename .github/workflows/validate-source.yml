@@ -1,0 +1,53 @@
+name: Validate source and tests
+
+on:
+  push:
+    branches:
+      - customer-catalog-validation-2026-12-19
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --package-lock=false
+
+      - name: Syntax-check Apps Script sources
+        run: |
+          node --check --input-type=commonjs < apps-script/Code.gs
+          node --check --input-type=commonjs < apps-script/Invoice.gs
+
+      - name: Syntax-check Cloudflare Worker
+        run: node --check --input-type=module < workers/shwe-mya-invoice/worker.js
+
+      - name: Test trusted invoice verification
+        run: node scripts/test-verified-invoice.js
+
+      - name: Test private Drive image retrieval
+        run: node scripts/test-private-drive-image.js
+
+      - name: Run adapter tests
+        run: npm run test:adapters
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
