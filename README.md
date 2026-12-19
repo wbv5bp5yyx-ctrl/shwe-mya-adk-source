@@ -35,10 +35,16 @@ This repository contains a source reconstruction of the Shwe & Mya Botpress Draf
 - Confirm an approved spreadsheet selection and execute read-only Products and Delivery Rate reads.
 - Implement test-only Orders and Payments adapters with idempotency and staff-only payment verification.
 - Implement secure Drive image resolution and Messenger media delivery.
-- Implement PDF invoice generation and delivery, gated by a staff-verified payment and immutable Orders column T snapshot.
+- Connect the existing Cloudflare invoice Worker to a trusted payload builder that derives line items only from Orders column T and a staff-verified Payments record; the current Worker PDF/Messenger code does not independently verify that source.
 - Implement a concrete Telegram staff notifier; only harmless staff-group notification testing is in scope.
 - Pin compatible ADK/TypeScript versions, generate a lockfile in an approved environment, and run full typecheck/build/unit tests.
 - Complete isolated development-bot E2E tests. Do not use production resources for development tests.
+
+## Existing Cloudflare invoice Workers
+
+- Both `shwe-mya-invoice` and `shwe-mya-invoice-test` are deployed. They contain Browser Rendering PDF generation, R2 storage, Messenger attachment sending, and Meta webhook code.
+- The production Worker is bound to `shwe-mya-invoices`; the test Worker is bound to `shwe-mya-invoices-test`.
+- The current invoice endpoint trusts caller-supplied payment verification fields and item lines; it does not verify Orders column T or the Payments sheet. A trusted snapshot-to-invoice integration is still required.
 
 ## Verification performed
 
