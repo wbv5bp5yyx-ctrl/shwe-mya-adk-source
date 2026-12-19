@@ -1120,9 +1120,6 @@ function getVerifiedInvoiceData_(payload) {
     if (oi['Order Line Snapshot JSON'] !== 19) {
       return { success: false, authorized: false, reason: 'snapshot_column_not_T' };
     }
-    if (false) {
-      return { success: false, authorized: false, reason: 'required_headers_missing' };
-    }
 
     const orderMatches = orders.getRange(2, oi['Order ID'] + 1, orderLastRow - 1, 1)
       .createTextFinder(orderId).matchEntireCell(true).findAll();
