@@ -33,18 +33,12 @@ export function quoteDelivery(input: {
     route => route.origin === origin && route.destination === destination && route.active === 'Yes',
   )
   if (matches.length !== 1) {
-    return {
-      status: 'staff_check',
-      reason: matches.length === 0 ? 'route_missing' : 'duplicate_active_routes',
-    }
+    return { status: 'staff_check', reason: matches.length === 0 ? 'route_missing' : 'duplicate_active_routes' }
   }
 
   const route = matches[0]
-  if (
-    !Number.isFinite(route.ratePerKg) ||
-    route.ratePerKg < 0 ||
-    (route.currency !== 'Ks' && route.currency !== '¥')
-  ) {
+  if (!Number.isFinite(route.ratePerKg) || route.ratePerKg <= 0 ||
+      (route.currency !== 'Ks' && route.currency !== '¥')) {
     return { status: 'staff_check', reason: 'invalid_rate_or_currency' }
   }
 
@@ -58,7 +52,7 @@ export function quoteDelivery(input: {
     status: 'quoted',
     billableWeightKg,
     ratePerKg: route.ratePerKg,
-    currency: route.currency as Currency,
+    currency: route.currency,
     fee: billableWeightKg * route.ratePerKg,
     demo: false,
   }
