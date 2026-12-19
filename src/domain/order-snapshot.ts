@@ -87,11 +87,12 @@ export function parseOrderSnapshot(json: string): OrderSnapshotV1 | null {
     if (value.version !== 1 || !Array.isArray(value.lines) || value.lines.length === 0 ||
         (value.currency !== 'Ks' && value.currency !== '¥') ||
         !Number.isFinite(value.goodsSubtotal) || !Number.isFinite(value.totalWeightKg) ||
-        !Number.isFinite(value.deliveryFee) || !Number.isFinite(value.deliveryRatePerKg) ||
+        !Number.isFinite(value.deliveryFee) || !Number.isFinite(value.deliveryRatePerKg) || value.deliveryRatePerKg <= 0 ||
         !Number.isFinite(value.billableWeightKg) || !Number.isFinite(value.total) ||
         !value.deliveryRoute || typeof value.deliveryRoute.origin !== 'string' ||
-        typeof value.deliveryRoute.destination !== 'string' || typeof value.deliveryRoute.routeCode !== 'string' ||
-        typeof value.capturedAt !== 'string') return null
+        typeof value.deliveryRoute.destination !== 'string' || !value.deliveryRoute.destination.trim() ||
+        typeof value.deliveryRoute.routeCode !== 'string' || !value.deliveryRoute.routeCode.trim() ||
+        !value.deliveryRoute.origin.trim() || typeof value.capturedAt !== 'string' || !value.capturedAt.trim()) return null
     if (value.lines.some(line => !line || typeof line.sku !== 'string' || !line.sku.trim() ||
         typeof line.productName !== 'string' || !line.productName.trim() ||
         !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
