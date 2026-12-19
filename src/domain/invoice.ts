@@ -21,6 +21,7 @@ export function buildInvoice(input: {
   const payment = input.payment
   if (payment.status !== 'paid' || payment.orderId !== orderId ||
       !payment.verifiedBy?.trim() || !payment.verifiedAt?.trim() ||
+      !Number.isFinite(payment.amount) || payment.amount <= 0 ||
       payment.currency !== snapshot.currency ||
       Math.abs(payment.amount - snapshot.total) > 0.000001) {
     return { status: 'staff_check', reason: 'payment_not_staff_verified_or_amount_mismatch' }
