@@ -200,7 +200,7 @@ async function sendProductImageToMessenger(env, requestData) {
   if (!validId(sku)) {
     return { status:400, body:{error:'A valid SKU is required.'} };
   }
-  // Accept only the Messenger sender ID carried in the signed Botpress event.
+  // Accept only the Messenger sender ID passed from the Botpress Messenger event tag.
   // Apps Script independently verifies that this PSID recently messaged this Page;
   // it is not enough for a caller to submit an arbitrary numeric recipient ID.
   const psid = String(requestData && requestData.psid || '').trim();
