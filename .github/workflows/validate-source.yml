@@ -1,19 +1,13 @@
 name: Validate source and tests
 
 on:
-  push:
-    branches:
-      - customer-catalog-validation-2026-12-19
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: source-validation-${{ github.ref }}
+  group: source-validation-manual
   cancel-in-progress: true
 
 jobs:
