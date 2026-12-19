@@ -15,13 +15,18 @@ import {
  * This module deliberately exposes no append/update/delete action.
  */
 export function createBotpressGoogleSheetsReaders(config: GoogleSheetsReaderConfig) {
+  // The `gsheets` integration alias is confirmed by the Botpress tool reference.
+  // Cast only this action boundary because the repository is not yet linked to
+  // the Development Bot, so ADK has not generated the integration declaration.
+  const gsheets = (actions as unknown as {
+    gsheets: {
+      getValues(input: { spreadsheetId: string; range: string; majorDimension: 'ROWS' }): Promise<unknown>
+    }
+  }).gsheets
+
   const client: GoogleSheetsReadClient = {
     getValues: async ({ spreadsheetId, range, majorDimension }) => {
-      return actions.gsheets.getValues({
-        spreadsheetId,
-        range,
-        majorDimension,
-      })
+      return gsheets.getValues({ spreadsheetId, range, majorDimension })
     },
   }
 
