@@ -47,6 +47,9 @@ jobs:
       - name: Test trusted Apps Script invoice gate
         run: node scripts/test-verified-invoice.js
 
+      - name: Test private Drive image retrieval
+        run: node scripts/test-private-drive-image.js
+
       - name: Run adapter tests
         run: npm run test:adapters
 
