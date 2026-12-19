@@ -9,6 +9,7 @@ const handler = source.slice(start, end);
 assert.ok(!handler.includes('DriveApp'), 'payment screenshots must not use Drive');
 assert.ok(!handler.includes('createFile('), 'payment screenshots must not create Drive files');
 assert.ok(handler.includes('sendTelegramPhoto_(blob, caption)'), 'image must be forwarded directly to Telegram');
+assert.match(handler, /if \(!\/\^\\d\{5,30\}\$\/.test\(psid\)\)/, 'Messenger PSID must be validated as digits');
 assert.ok(handler.includes('TELEGRAM_MESSAGE_ID:'), 'Telegram message reference should be linked to the payment row');
 assert.ok(handler.includes('proofSavedToDrive: false'), 'handler must explicitly report no Drive copy');
 assert.ok(handler.includes('Screenshot alone is not payment confirmation.'), 'screenshot must not confirm payment');
