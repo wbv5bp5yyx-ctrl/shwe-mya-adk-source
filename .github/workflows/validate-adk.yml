@@ -67,10 +67,10 @@ jobs:
 
       - name: Link project to the existing Development Bot
         run: |
-          adk link \\
-            --workspace wkspace_01M9HX811KXWR2JNK35W4J7X5J \\
-            --bot fc682b75-20ba-4e5d-990e-162e79243dee \\
-            --dev 21932bcb-7f8b-4731-bc72-358e1c3d9e0a \\
+          adk link \
+            --workspace wkspace_01M9HX811KXWR2JNK35W4J7X5J \
+            --bot fc682b75-20ba-4e5d-990e-162e79243dee \
+            --dev 21932bcb-7f8b-4731-bc72-358e1c3d9e0a \
             --local
 
       - name: Validate ADK project
