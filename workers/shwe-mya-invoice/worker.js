@@ -57,7 +57,8 @@ async function createPdf(env, data) {
 function validId(value) { return typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value); }
 function validateInvoice(data) {
   if (!data || typeof data !== "object") return "Invalid JSON payload.";
-  if (!validId(data.invoiceNumber) || !validId(data.orderId)) return "Invalid invoiceNumber or orderId.";
+  if (!validId(data.invoiceNumber) || !validId(data.orderId) || !validId(data.paymentId)) return "Invalid invoiceNumber, orderId or paymentId.";
+  if (!String(data.snapshotCapturedAt || "").trim()) return "Trusted order snapshot timestamp is required.";
   if (data.paymentStatus !== "Paid" || !String(data.verifiedBy || "").trim() || !Number.isFinite(Date.parse(String(data.verifiedAt || ""))))
     return "Invoice can only be generated after staff verification marks the payment PAID.";
   if (!String(data.customerName || "").trim()) return "customerName is required.";
