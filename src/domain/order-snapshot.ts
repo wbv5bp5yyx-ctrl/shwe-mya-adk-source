@@ -10,6 +10,7 @@ export interface OrderSnapshotLine {
   currency: Currency
   unitWeightKg: number
   expiryDate: string
+  sale: boolean
 }
 
 export interface OrderSnapshotV1 {
@@ -43,7 +44,7 @@ export function createOrderSnapshot(input: {
     return { ok: false, reason: 'snapshot_metadata_missing' }
   }
   if (!input.lines.length || !Number.isFinite(input.deliveryRatePerKg) ||
-      input.deliveryRatePerKg < 0 || !Number.isFinite(input.deliveryFee) || input.deliveryFee < 0) {
+      input.deliveryRatePerKg <= 0 || !Number.isFinite(input.deliveryFee) || input.deliveryFee < 0) {
     return { ok: false, reason: 'snapshot_totals_invalid' }
   }
   const currency = input.lines[0].currency
@@ -52,13 +53,14 @@ export function createOrderSnapshot(input: {
     !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
     !Number.isFinite(line.unitPrice) || line.unitPrice <= 0 ||
     !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0 ||
-    line.currency !== currency
+    typeof line.sale !== 'boolean' || line.currency !== currency
   )) return { ok: false, reason: 'snapshot_line_invalid' }
 
   const goodsSubtotal = input.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0)
   const totalWeightKg = input.lines.reduce((sum, line) => sum + line.quantity * line.unitWeightKg, 0)
   const billableWeightKg = Math.ceil(totalWeightKg)
-  const expectedDeliveryFee = billableWeightKg * input.deliveryRatePerKg
+  const freeDelivery = currency === '¥' && input.lines.every(line => !line.sale) && goodsSubtotal >= 8000
+  const expectedDeliveryFee = freeDelivery ? 0 : billableWeightKg * input.deliveryRatePerKg
   if (Math.abs(expectedDeliveryFee - input.deliveryFee) > 0.000001) {
     return { ok: false, reason: 'delivery_fee_mismatch' }
   }
@@ -78,19 +80,35 @@ export function createOrderSnapshot(input: {
   return { ok: true, snapshot, json: JSON.stringify(snapshot) }
 }
 
-/** Strictly parses the immutable JSON stored in Orders column T. */
+/** Strictly parses and recomputes the immutable JSON stored in Orders column T. */
 export function parseOrderSnapshot(json: string): OrderSnapshotV1 | null {
   try {
     const value = JSON.parse(json) as Partial<OrderSnapshotV1>
-    if (value.version !== 1 || !Array.isArray(value.lines) ||
+    if (value.version !== 1 || !Array.isArray(value.lines) || value.lines.length === 0 ||
         (value.currency !== 'Ks' && value.currency !== '¥') ||
-        !Number.isFinite(value.goodsSubtotal) || !Number.isFinite(value.deliveryFee) ||
-        !Number.isFinite(value.total) || !Number.isFinite(value.billableWeightKg) ||
-        !value.deliveryRoute || !value.capturedAt) return null
-    if (value.lines.some(line => !line || typeof line.sku !== 'string' ||
-        typeof line.productName !== 'string' || !Number.isSafeInteger(line.quantity) ||
-        line.quantity <= 0 || !Number.isFinite(line.unitPrice) ||
-        (line.currency !== 'Ks' && line.currency !== '¥'))) return null
+        !Number.isFinite(value.goodsSubtotal) || !Number.isFinite(value.totalWeightKg) ||
+        !Number.isFinite(value.deliveryFee) || !Number.isFinite(value.deliveryRatePerKg) ||
+        !Number.isFinite(value.billableWeightKg) || !Number.isFinite(value.total) ||
+        !value.deliveryRoute || typeof value.deliveryRoute.origin !== 'string' ||
+        typeof value.deliveryRoute.destination !== 'string' || typeof value.deliveryRoute.routeCode !== 'string' ||
+        typeof value.capturedAt !== 'string') return null
+    if (value.lines.some(line => !line || typeof line.sku !== 'string' || !line.sku.trim() ||
+        typeof line.productName !== 'string' || !line.productName.trim() ||
+        !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
+        !Number.isFinite(line.unitPrice) || line.unitPrice <= 0 ||
+        !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0 ||
+        (line.currency !== 'Ks' && line.currency !== '¥') || line.currency !== value.currency ||
+        typeof line.sale !== 'boolean')) return null
+    const subtotal = value.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0)
+    const weight = value.lines.reduce((sum, line) => sum + line.quantity * line.unitWeightKg, 0)
+    const billable = Math.ceil(weight)
+    const free = value.currency === '¥' && value.lines.every(line => !line.sale) && subtotal >= 8000
+    const fee = free ? 0 : billable * value.deliveryRatePerKg
+    if (Math.abs(subtotal - value.goodsSubtotal) > 0.000001 ||
+        Math.abs(weight - value.totalWeightKg) > 0.000001 ||
+        billable !== value.billableWeightKg ||
+        Math.abs(fee - value.deliveryFee) > 0.000001 ||
+        Math.abs(subtotal + fee - value.total) > 0.000001) return null
     return value as OrderSnapshotV1
   } catch {
     return null
