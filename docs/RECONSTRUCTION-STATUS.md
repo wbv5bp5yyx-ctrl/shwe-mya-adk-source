@@ -1,71 +1,99 @@
 # Reconstruction status
 
-## Verified from the captured Botpress Draft
+## Development Bot and Production Sheet verification (2026-12-19)
 
-- Agent: Shwe and Mya AI Assistant.
-- Draft revision captured: 1797527307500.
-- All 13 playbook specifications and the original tool inventory were read and archived.
-- Knowledge file inventory reports zero files.
-- The existing production bot remains the reference and was not modified.
+- Development Bot: **Shwe & Mya Development Assistant**.
+- Google Sheets integration is installed and connected.
+- The selected spreadsheet identity was confirmed as the approved Product Catalog spreadsheet.
+- Read-only Development Preview tests succeeded:
+  - Product Name partial lookup returned a match for the test keyword.
+  - Exact SKU `SM-064` lookup returned exactly one match at row 66.
+  - Category fallback ran only after a complete zero-match Product Name scan and returned category candidates for the test keyword.
+  - Delivery Rate A:F read returned the active Japan-to-Yangon route at ¥800/kg.
+  - Orders A:T and Payments A:Q header rows were read for schema mapping only.
+- No Orders or Payments transaction rows were read. No Production Sheet writes were performed.
+- The exact `findRows` input contract was observed in a read-only test: `spreadsheetId`, `sheetName`, `searchColumn`, `searchValue`; output includes `rows[].rowIndex`, `rows[].values`, and `totalMatches`.
+- The Product row mapper was corrected to accept a returned A:L row when trailing Expire Date M is blank and omitted by Sheets.
+- One earlier Category fallback Preview response exposed a raw JSON payload. The Development Preview playbook was edited to require plain Burmese numbered text; that formatting correction has not yet been re-tested.
 
 ## Added to GitHub
 
-- Full playbook archive and non-secret agent configuration snapshot.
-- Initial ADK v2 scaffold: `package.json`, `tsconfig.json`, `.gitignore`, and `agent.config.ts`.
-- Conservative customer conversation entry point at `src/conversations/customer.ts`.
-- Catalog A:M row mapper, read-only catalog port, sequential name-first/category fallback, exact-SKU lookup, and customer-safe product inquiry projection.
-- Delivery Rate A:F row mapper, read-only delivery-rate port, exactly-one-read quote orchestration, route identity validation, billable-weight rounding, and fail-closed delivery rules.
-- `src/adapters/googleSheetsReaders.ts`: read-only Products A:M and Delivery Rate A:F adapter classes. They use an injected `getValues` client, validate the response, map rows, and filter exact SKU / partial product name / partial category locally.
-- Basket total logic, currency guardrails, sale-aware ¥8000 free-delivery rule, immutable Orders column T snapshot creation/parsing, and snapshot-only invoice text formatting.
-- Guarded pending-order and minimal handover adapter contracts; no concrete Orders/Payments or Telegram external-service adapters are wired.
+- Initial ADK v2 scaffold and non-secret Botpress snapshot.
+- Catalog A:M mapping, Product Name-first / Category-fallback search, exact-SKU orchestration, customer-safe projection and strict validation.
+- Delivery Rate A:F mapping and quote orchestration.
+- Read-only Google Sheets adapters and direct `actions.gsheets.getValues` binding.
+- Orders A:T append adapter:
+  - A Order ID blank for staff assignment.
+  - B Customer ID blank.
+  - D Telegram/User ID blank.
+  - K status `Pending`.
+  - R Messenger PSID, S Last Customer At, T immutable snapshot JSON.
+  - A request key is embedded in the T snapshot JSON and checked against existing rows for the same Messenger PSID before append.
+  - One append attempt only; no automatic retry after an uncertain result.
+- Orders T snapshot reader and read-only Payments A:L lookup adapter.
+- Direct `actions.gsheets.findRows` and `actions.gsheets.appendValues` binding. The findRows schema is verified; appendValues has not been executed.
+- Payment Store and invoice-data ports, plus `buildVerifiedInvoiceFromSheets` to gate invoice content on an immutable Orders T snapshot and matching staff-verified Paid payment record.
+- Offline adapter test configuration and `npm run test:adapters` runner.
 
-## Development Bot state (verified 2026-12-19)
+## Delivery rules verified
 
-- A separate Botpress development copy exists: **Shwe & Mya Development Assistant**.
-- Google Sheets integration is installed and `liveStatus: connected`.
-- The read actions `getSelectedSpreadsheets`, `getAllSheetsInSpreadsheet`, `getValues`, and `findRows` are enabled and passed readiness checks with no reported issues.
-- The readiness checks were metadata checks only; they did not execute any action or read spreadsheet rows.
-- The ADK repository is not linked to the Development Bot; generated integration dependency metadata/types are not available in the repo.
-- The adapter's injected client is not yet bound to the actual ADK Google Sheets action.
-- Messenger and Telegram channels remain configured-but-disabled; their published channel definitions are missing.
-- Messenger action readiness does not prove that the channel is live or can deliver customer messages.
-- The Telegram integration inventory exposes typing indicators, not a send-message action.
-- The development bot remains separate from the production agent.
+- Active route: Japan → Yangon, ¥800/kg.
+- 7.5 kg rounds up to 8 kg, giving ¥6,400 delivery fee.
+- Free delivery remains limited to non-sale ¥ goods subtotal ≥ ¥8,000.
+- Sale items retain the delivery fee.
+- Myanmar → Japan by-kilogram delivery remains redirected to S & M Store.
+- The former demo-rate confirmation gate was removed because the route is confirmed in the connected Production Delivery Rate tab.
 
-## Existing Cloudflare invoice Workers
+## Product safety findings
 
-- Read-only Cloudflare inspection confirms both production and test invoice Workers are deployed, with separate R2 buckets.
-- Their code includes PDF rendering, R2 storage, Messenger attachment sending, and Meta webhook handling.
-- The invoice endpoint does not independently validate that supplied invoice lines came from Orders column T or that Paid status came from the Payments sheet.
-- No Worker route was invoked and no R2 object, Worker code, secret, binding, or deployment was changed.
+- The test Product row had a valid SKU, Product Name, retail price and stock, but blank Promotion H, Weight K and Expire Date M.
+- No final price may be quoted when H is blank/invalid.
+- No availability or unexpired claim may be made when M is blank/invalid; production Product Inquiry now routes that case to staff.
+- Invalid stock and currency also require staff confirmation and handover.
+- Wholesale Price G remains staff-only.
+- The development Preview playbook now automatically shows retail price only for a single product with H exactly `No` and valid F/L, and blocks availability claims when M is blank/invalid.
 
-## Tests performed
+## Messenger and Telegram checks
 
-- Isolated TypeScript compilation of `src/adapters/googleSheetsReaders.ts` against matching domain/port contracts passed.
-- Isolated adapter smoke tests passed for Product Name partial matching, Category partial matching, exact SKU matching, Delivery Rate A:F mapping, malformed response rejection, and permission-error fail-closed behavior.
-- This was a focused harness, not a full repository typecheck and not an ADK build.
-- No actual Google Sheets action was executed; no spreadsheet rows were read.
+- Two inbound test Messenger messages appeared in the Development Bot conversation history. The bot did not send a reply.
+- Development Messenger channel remains configured-but-disabled; production Messenger channel state reports delivery enabled but no published agent. Therefore inbound receipt is observed, but outbound Messenger E2E is not passed.
+- One harmless Production Draft Preview request for a human opened a Desk ticket. The trace recorded `ticket_opened`, but tool-call coverage was unavailable; Telegram notification delivery is not confirmed. No retry was made.
+- No outbound Messenger message, Telegram Test Payment, or staff Confirm/Reject test was performed.
 
-## Not yet implemented or verified
+## Invoice Workers
 
-- Direct ADK integration action binding and actual read-only spreadsheet selection/inspection.
-- Actual live product/delivery lookup through the Development Bot runtime.
-- Concrete Orders and Payments sheet adapters, idempotency and staff-only payment verification persistence.
-- Existing production/test Cloudflare invoice Workers provide PDF rendering, R2 storage, and Messenger send code; trusted Orders column T and staff-verified Payments integration remains missing.
-- Secure Drive image URL resolution, Messenger media attachment delivery, and image E2E proof.
-- Concrete Telegram staff notification adapter and harmless staff-group notification E2E.
-- Full-repository TypeScript typecheck, ADK check/build, dependency installation, lockfile, and runtime tests.
-- Automated full-domain unit/evaluation tests and isolated development-bot validation.
-- Production integration, publication, and deployment remain out of scope until separately approved.
+- Both production `shwe-mya-invoice` and test `shwe-mya-invoice-test` Workers are deployed with Browser Rendering and separate R2 buckets.
+- Both contain PDF rendering, R2 storage and Messenger attachment sending code.
+- The current invoice endpoint still trusts caller-supplied payment verification fields and item lines; it does not independently verify Orders T and Payments rows.
+- The ADK invoice gate is source-only and is not connected to the Worker. No Worker route or R2 object was changed.
+
+## Test results
+
+- Isolated TypeScript harness passed for:
+  - Product Name partial, Category partial and exact SKU filtering.
+  - Delivery Rate A:F mapping and explicit ROWS dimension.
+  - Product row with trailing blank M.
+  - Japan → Yangon ¥800/kg, 7.5 → 8 kg rounding, non-sale free delivery, sale fee retention and Myanmar → Japan redirect.
+  - Orders A:T mapping, request-key duplicate detection and one-shot uncertain append handling.
+  - Payments A:L mapping and fail-closed staff-verified Paid requirement.
+  - Orders T snapshot lookup and invoice gate.
+- The committed `test:adapters` script has not yet been run against the full repository/dependency installation.
+- Full-repository typecheck, ADK build, ADK runtime test and end-to-end invoice/Messenger tests remain unverified.
+
+## Remaining blockers
+
+1. Link the existing repository to the Development Bot via ADK Dev Console/CLI; do not create another bot.
+2. Run the committed adapter test script and full typecheck in an approved environment.
+3. Verify `appendValues` output schema without writing to Production, then perform order persistence only after a real customer-confirmed order.
+4. Do not read Payments rows or test payment decisions until separately authorized; keep staff verification in the trusted staff workflow.
+5. Connect the immutable snapshot + staff-verified payment invoice gate to the test Worker, then test PDF/R2 in the test environment.
+6. Verify Drive image access without changing permissions; implement a private image relay/Messenger attachment path.
+7. Confirm which test Page is connected to the Development Bot, enable the test channel only with explicit test-Page scope, and complete outbound reply/image E2E without publishing to the production Page.
+8. Verify Telegram staff notification from an observable tool result; do not retry an uncertain notification.
 
 ## Safety and cost controls
 
-- `agent.json` and `agent.local.json` are absent. This repository is not linked to the production bot.
-- Environment files, credentials, and private production spreadsheet identifiers remain out of Git.
-- No GitHub Actions, Codespaces, dependency installation, full build, Cloudflare deployment, or Botpress publish/deploy have been run.
-- No Production Google Sheets reads or writes; no Messenger or Telegram messages.
-- No Telegram Test Payment or staff Confirm/Reject test has been run.
-- No customer-facing message has been sent.
-- The development copy has strict guardrails and no copied production playbooks or HTTP request tools.
-
-This is a partial source implementation scaffold, not a claim that the ADK bot is complete or runnable. The original Botpress agent remains the production reference.
+- No Production Sheet writes, order/payment changes, customer invoices, Drive permission changes or outbound Messenger messages.
+- No Telegram Test Payment or staff Confirm/Reject test.
+- No Botpress publish/deploy, Cloudflare deployment, GitHub Actions or Codespaces.
+- PR #2 remains Draft and unmerged.
