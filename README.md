@@ -1,56 +1,53 @@
 # Shwe & Mya Botpress ADK source
 
-This repository contains a source reconstruction of the Shwe & Mya Botpress Draft. It is **not yet validated as a runnable ADK project** and does not replace or modify the existing production agent.
+This repository contains a source reconstruction and implementation adapters for the Shwe & Mya Botpress Draft. It is **not yet validated as a complete runnable ADK project** and does not replace the existing production agent.
 
-- Original Bot: Shwe and Mya AI Assistant
-- Development Bot: Shwe & Mya Development Assistant
-- Development Bot Google Sheets integration: installed, `liveStatus: connected`; read actions are enabled and readiness checks passed on 2026-12-19.
-- Important: readiness does not prove a spreadsheet was read. No actual spreadsheet data read has yet been executed by this ADK source or verified through a runtime adapter.
-- Credentials and private production spreadsheet identifiers are intentionally excluded.
+## Current implementation
 
-## Repository contents
+- Development Bot: **Shwe & Mya Development Assistant**.
+- Google Sheets integration: installed and connected. Read-only data reads have now been executed in Development Preview against the single approved Production spreadsheet.
+- `src/adapters/googleSheetsReaders.ts`: read-only Products A:M and Delivery Rate A:F adapters; explicit `majorDimension: "ROWS"`; trailing blank Expire Date M is treated as blank rather than a malformed row.
+- `src/adapters/botpressGoogleSheets.ts`: binds read-only `getValues` through `actions.gsheets.getValues`.
+- `src/adapters/googleSheetsTransactions.ts`: Orders A:T one-shot append adapter, Orders column T snapshot reader, and read-only Payments lookup adapter.
+- `src/adapters/botpressGoogleSheetsTransactions.ts`: binds `findRows` and `appendValues` through the Google Sheets integration. The `findRows` input/output shape was verified with a read-only exact-SKU test. `appendValues` has not been executed.
+- `src/ports/paymentStore.ts` and `src/ports/invoiceData.ts`: payment and immutable invoice-data contracts.
+- `src/services/verifiedInvoice.ts`: builds invoice content only when the Orders T snapshot and matching staff-verified Paid payment record pass validation.
+- Domain logic preserves Product Name first, Category fallback only after a completed zero-match Product Name scan, exact SKU matching, stock/currency/promotion/expiry validation, immutable Orders T snapshots, and delivery rules.
+- `tests/adapters.test.cjs`, `tsconfig.test.json`, and `scripts/test-adapters.sh`: isolated offline adapter test suite; run with `npm run test:adapters` after installing the repository dependencies.
 
-- `botpress-snapshot/`: non-secret configuration and complete playbook archive.
-- `src/domain/`: deterministic catalog, product-row mapping, name-first search rules, customer-safe product projection, delivery, checkout, order snapshot, and invoice text logic.
-- `src/ports/`: interfaces for catalog, delivery, orders, and human handover; these are contracts, not concrete external service bindings.
-- `src/adapters/googleSheetsReaders.ts`: read-only Products A:M and Delivery Rate A:F adapters behind an injected `getValues` client. It validates and maps rows and performs local SKU/name/category filtering. The ADK integration action binding is still pending.
-- `src/services/`: orchestration that depends on those ports.
-- `agent.config.ts`: ADK v2 agent identity.
-- `src/conversations/customer.ts`: conservative customer-facing conversation entry point.
-- `docs/RECONSTRUCTION-STATUS.md`: implementation status and verification gates.
-- `docs/INTEGRATION-PLAN.md`: development-only integration plan and safety requirements.
+## Verified against the connected Development Bot
+
+- Selected spreadsheet identity matched the approved Product Catalog spreadsheet.
+- Products Product Name partial search and exact SKU lookup succeeded.
+- Exact `findRows` lookup for SKU `SM-064` returned one match at row 66.
+- Category fallback after a completed zero-match Product Name search returned category candidates for the test keyword. A prior Preview response rendered raw JSON; the Development Preview playbook has since been corrected to require plain Burmese text, but this formatting fix has not yet been re-tested.
+- The test product row had blank Promotion H, Weight K and Expire Date M. The playbook now blocks unverified price/expiry availability claims and routes the production customer workflow to staff.
+- Delivery Rate contains an active Japan-to-Yangon route at ¥800/kg. The delivery domain no longer treats this confirmed route as a demo-only rate.
+- Orders A:T header mapping and Payments A:Q header mapping were read. No Orders or Payments transaction rows were read.
+
+## Important remaining gaps
+
+- The repository is not yet linked to the existing Development Bot through ADK Dev Console/CLI. Runtime action bindings therefore have not been exercised from the ADK source runtime.
+- The Orders append action has not been executed. No Production Sheet cell has been written.
+- Payment rows have not been read; no payment status has been changed. Staff Confirm/Reject and Telegram Test Payment remain explicitly untested.
+- The invoice source gate exists in ADK source, but the deployed Cloudflare Worker still accepts caller-supplied invoice lines/payment fields and does not independently verify Orders column T and the Payments sheet.
+- Test Worker PDF/R2 endpoint and Messenger attachment delivery have not been exercised.
+- Google Drive product image customer-accessibility and Messenger image attachment delivery are not verified. No Drive sharing permissions were changed.
+- Messenger inbound test messages appeared in Botpress conversation history, but the test bot has not replied. Messenger channels remain disabled or without a published agent; no outbound test message was sent by this work.
+- One harmless Production Draft Preview handover test opened a Desk ticket. Conversation trace did not expose tool-call results, so Telegram notification delivery could not be confirmed. No retry was made.
+- Full-repository typecheck, ADK build and ADK runtime tests have not been run. The isolated adapter harness passed; the committed `test:adapters` script itself has not yet been run against a complete dependency installation.
 
 ## Safety and cost controls
 
-- The development copy has no copied production playbooks or HTTP request tools. Its instructions and handover rules are development-only.
-- No Production Google Sheets reads or writes; no Messenger or Telegram messages.
-- No GitHub Actions, Codespaces, package installation, full-repository build, or Botpress deployment have been run.
-- `agent.json` is intentionally absent so this repository is not linked to the existing production bot. Local `agent.local.json` and credentials are ignored.
-- Do not publish or change the existing production agent from this repository without separate approval.
-- The Botpress Free workspace bot quota previously reported 3/3 used; do not create another bot without first checking current quota.
+- No Production Sheet writes, payment changes, customer orders, invoices, Messenger outbound messages, or Drive permission changes.
+- No Telegram Test Payment or staff Confirm/Reject test.
+- No Botpress publish/deploy, Cloudflare deployment, GitHub Actions, or Codespaces.
+- The existing production agent remains unpublished/unmodified by deployment. Product Inquiry draft safety rules were updated only in Draft.
+- Do not create another Botpress bot; the Free workspace quota is already 3/3 bots.
 
-## Known implementation gaps
+## Cloudflare invoice Workers
 
-- Link the repository to the existing Development Bot so ADK generates dependency metadata and exact integration action types; bind the injected client to the verified Google Sheets `getValues` action.
-- Confirm an approved spreadsheet selection and execute read-only Products and Delivery Rate reads.
-- Implement test-only Orders and Payments adapters with idempotency and staff-only payment verification.
-- Implement secure Drive image resolution and Messenger media delivery.
-- Connect the existing Cloudflare invoice Worker to a trusted payload builder that derives line items only from Orders column T and a staff-verified Payments record; the current Worker PDF/Messenger code does not independently verify that source.
-- Implement a concrete Telegram staff notifier; only harmless staff-group notification testing is in scope.
-- Pin compatible ADK/TypeScript versions, generate a lockfile in an approved environment, and run full typecheck/build/unit tests.
-- Complete isolated development-bot E2E tests. Do not use production resources for development tests.
-
-## Existing Cloudflare invoice Workers
-
-- Both `shwe-mya-invoice` and `shwe-mya-invoice-test` are deployed. They contain Browser Rendering PDF generation, R2 storage, Messenger attachment sending, and Meta webhook code.
-- The production Worker is bound to `shwe-mya-invoices`; the test Worker is bound to `shwe-mya-invoices-test`.
-- The current invoice endpoint trusts caller-supplied payment verification fields and item lines; it does not verify Orders column T or the Payments sheet. A trusted snapshot-to-invoice integration is still required.
-
-## Verification performed
-
-- Isolated TypeScript compile of the Google Sheets adapter against matching domain/port contracts: passed.
-- Adapter smoke tests with mocked read responses: Product Name partial search, Category partial search, exact SKU lookup, Delivery Rate A:F mapping, malformed response rejection, and permission-error fail-closed behavior: passed.
-- These tests do not establish that the real Botpress action is wired or that a real spreadsheet was read.
+Both `shwe-mya-invoice` (production) and `shwe-mya-invoice-test` (test) are deployed with Browser Rendering and separate R2 buckets. Both contain PDF rendering and Messenger attachment sending code. The test Worker does not have the production Apps Script webhook URL binding. A trusted Orders T + Payments verification payload still needs to be connected and independently checked by the Worker.
 
 ## Official references
 
@@ -58,3 +55,4 @@ This repository contains a source reconstruction of the Shwe & Mya Botpress Draf
 - https://botpress.com/docs/adk/get-started/quickstart/
 - https://botpress.com/docs/adk/project-structure/
 - https://www.botpress.com/docs/adk/setup/integrations/
+- https://docs.botpress.com/integrations/integration-guides/gsheets/
