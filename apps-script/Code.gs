@@ -456,6 +456,20 @@ if (handoverData && handoverData.event === 'get_verified_invoice_data') {
     .createTextOutput(JSON.stringify(result))
     .setMimeType(ContentService.MimeType.JSON);
 }
+
+if (handoverData && handoverData.event === 'get_messenger_activity') {
+  const result = getMessengerActivity_(handoverData);
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+if (handoverData && handoverData.event === 'get_product_image_data') {
+  const result = getProductImageData_(handoverData);
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
 }
 
 if (
@@ -808,6 +822,12 @@ function handleMetaMessengerActivity_(payload) {
   });
 
   const psids = Object.keys(latestByPsid);
+  if (psids.length) {
+    const cache = CacheService.getScriptCache();
+    psids.forEach(function (psid) {
+      cache.put('META_LAST_ACTIVITY_' + psid, String(latestByPsid[psid].getTime()), 86400);
+    });
+  }
   if (!psids.length) {
     return { success: true, event: 'meta_messenger_activity', matchedRows: 0, updatedRows: 0 };
   }
@@ -894,6 +914,107 @@ function isCurrentStaffGroupMember_(chatId, userId) {
     Logger.log('Telegram group membership verification failed closed: ' + error.message);
     return false;
   }
+}
+
+
+
+/**
+ * Returns the cached timestamp of the last verified inbound message for a PSID.
+ * Cache TTL is 24 hours; no message text or profile data is stored.
+ */
+function getMessengerActivity_(payload) {
+  const expectedSecret = String(PropertiesService.getScriptProperties().getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '');
+  if (!expectedSecret || String(payload && payload.secret || '') !== expectedSecret) {
+    return { success: false, authorized: false, reason: 'unauthorized' };
+  }
+  const psid = String(payload && payload.psid || '').trim();
+  if (!/^\d{5,30}$/.test(psid)) return { success: false, authorized: false, reason: 'invalid_psid' };
+  const cached = CacheService.getScriptCache().get('META_LAST_ACTIVITY_' + psid);
+  const timestamp = Number(cached);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) {
+    return { success: false, authorized: false, reason: 'activity_not_found_or_expired' };
+  }
+  return {
+    success: true,
+    authorized: true,
+    psid: psid,
+    lastCustomerMessageAt: new Date(timestamp).toISOString()
+  };
+}
+
+/**
+ * Reads one exact SKU's private Drive image. It never changes Drive permissions
+ * and returns bytes only to the authenticated Worker.
+ */
+function getProductImageData_(payload) {
+  const expectedSecret = String(PropertiesService.getScriptProperties().getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '');
+  if (!expectedSecret || String(payload && payload.secret || '') !== expectedSecret) {
+    return { success: false, authorized: false, reason: 'unauthorized' };
+  }
+  const sku = String(payload && payload.sku || '').trim();
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(sku)) {
+    return { success: false, authorized: false, reason: 'invalid_sku' };
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss && ss.getSheetByName('Products');
+  if (!sheet || sheet.getLastRow() < 2 || sheet.getLastColumn() < 10) {
+    return { success: false, authorized: false, reason: 'products_sheet_unavailable' };
+  }
+  const headers = sheet.getRange(1, 1, 1, 13).getDisplayValues()[0]
+    .map(function (value) { return String(value || '').trim().toLowerCase(); });
+  if (headers[0] !== 'sku' || headers[1] !== 'product name' || headers[9] !== 'image url') {
+    return { success: false, authorized: false, reason: 'products_headers_mismatch' };
+  }
+
+  const matches = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
+    .createTextFinder(sku).matchEntireCell(true).findAll();
+  if (matches.length !== 1) {
+    return { success: false, authorized: false, reason: 'sku_not_unique' };
+  }
+  const row = sheet.getRange(matches[0].getRow(), 1, 1, 13).getDisplayValues()[0];
+  const productName = String(row[1] || '').trim();
+  const imageUrl = String(row[9] || '').trim();
+  if (!productName || !imageUrl) {
+    return { success: false, authorized: false, reason: 'product_image_missing' };
+  }
+
+  if (!/^https:\/\/drive\.google\.com\//i.test(imageUrl)) {
+    return { success: false, authorized: false, reason: 'image_url_not_google_drive' };
+  }
+  const pathMatch = /\/file\/d\/([A-Za-z0-9_-]{10,})/i.exec(imageUrl);
+  const queryMatch = /[?&]id=([A-Za-z0-9_-]{10,})/i.exec(imageUrl);
+  const fileId = pathMatch ? pathMatch[1] : (queryMatch ? queryMatch[1] : '');
+  if (!fileId) return { success: false, authorized: false, reason: 'drive_file_id_not_found' };
+
+  let file;
+  try { file = DriveApp.getFileById(fileId); }
+  catch (_) { return { success: false, authorized: false, reason: 'private_drive_file_unavailable' }; }
+  if (file.isTrashed()) return { success: false, authorized: false, reason: 'drive_file_trashed' };
+
+  const mimeType = String(file.getMimeType() || '').toLowerCase();
+  if (!['image/jpeg', 'image/png', 'image/gif'].includes(mimeType)) {
+    return { success: false, authorized: false, reason: 'unsupported_image_type' };
+  }
+  if (file.getSize() > 4 * 1024 * 1024) {
+    return { success: false, authorized: false, reason: 'image_too_large' };
+  }
+
+  const blob = file.getBlob();
+  const bytes = blob.getBytes();
+  if (!bytes || !bytes.length || bytes.length > 4 * 1024 * 1024) {
+    return { success: false, authorized: false, reason: 'image_bytes_invalid' };
+  }
+  return {
+    success: true,
+    authorized: true,
+    sku: sku,
+    productName: productName,
+    fileName: String(file.getName() || 'product-image'),
+    mimeType: mimeType,
+    byteLength: bytes.length,
+    base64: Utilities.base64Encode(bytes)
+  };
 }
 
 
