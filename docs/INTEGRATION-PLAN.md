@@ -6,7 +6,7 @@
 - Google Sheets integration is installed and connected.
 - The selected spreadsheet identity has been confirmed in Development Preview.
 - Read-only Products, Delivery Rate, Orders-header and Payments-header checks have been executed. No Orders or Payments transaction rows were read and no Production Sheet writes were made.
-- Messenger inbound test messages appear in Botpress conversation history, but the bot has not replied. The Development Messenger channel remains configured-but-disabled; the production channel has no published agent. Do not assume inbound record equals outbound delivery.
+- The user confirmed there is no separate Test Facebook Page; only the Production Page is connected. The user authorizes test messages to The Ei Aung Test Account only; do not message any other customer conversation. Development Messenger remains configured-but-disabled and Production Messenger has no published agent. Do not publish/enable Production Bot for testing because it could affect all customer conversations.
 - Telegram handover Preview created one Desk ticket; the trace did not expose tool-call results, so Telegram notification delivery remains unverified. Do not retry an uncertain notification.
 
 ## Verified Google Sheets schema and rules
@@ -67,10 +67,10 @@ Only header rows were read for Orders and Payments. Payment records and customer
 4. Implement test-only order persistence with an approved isolated test spreadsheet if one is provided. Do not use Production Orders for fake test orders.
 5. Keep Payment status changes staff-only. Do not test Telegram Test Payment or staff Confirm/Reject.
 6. Connect the trusted invoice builder to Apps Script/Cloudflare. The Worker must validate a signed/authorized payload derived from Orders T and a staff-verified Payments row; never trust caller-supplied Paid fields or arbitrary line items.
-7. Deploy changes only to the test Worker after explicit approval; verify PDF and test R2 storage, then use the authorized Test Page/account to test attachment delivery within the Messenger 24-hour window.
+7. The test Worker `/test/pdf` route is protected by the Worker API secret and writes a fixed test PDF to the test R2 bucket. Verify it only after the API key is safely available; do not use Production invoice data.
 8. Inspect the matched Drive image's access without changing sharing permissions. Build a private image relay or approved Messenger attachment path; never make the folder public without client approval.
 9. Verify Telegram staff notification through an observable result. The only permitted test payload remains exactly `{"event":"human_handover"}`, one attempt, no customer data, no retry.
-10. Complete Messenger outbound reply/image E2E only after confirming the exact Test Page is connected to the Development Bot. Do not publish to the Production Page.
+10. There is no separate Test Page. Complete outbound reply/image E2E only through a direct, PSID-allowlisted path for The Ei Aung Test Account on the Production Page; never enable/publish the Production Bot or message other conversations for this test. The PSID allowlist and safe send path are not implemented yet.
 
 ## Safety boundaries
 
