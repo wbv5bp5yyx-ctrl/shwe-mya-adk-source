@@ -5,20 +5,31 @@
  * accepts only Order ID + Payment ID, then independently asks Apps Script to
  * re-read Orders!T and the matching staff-verified Payments row.
  *
- * Configure Script Property:
- *   INVOICE_WORKER_URL = https://shwe-mya-invoice.tz94s44kjv.workers.dev
- * Keep APPS_SCRIPT_WEBHOOK_SECRET in Script Properties. Never hard-code it.
+ * Configure Script Properties separately in each deployment:
+ *   Production: INVOICE_ENV=PRODUCTION
+ *               INVOICE_WORKER_URL=https://shwe-mya-invoice.tz94s44kjv.workers.dev
+ *   Test:       INVOICE_ENV=TEST
+ *               INVOICE_WORKER_URL=https://shwe-mya-invoice-test.tz94s44kjv.workers.dev
+ * Keep APPS_SCRIPT_WEBHOOK_SECRET environment-specific and never hard-code it.
  */
 
 function invoiceWorkerConfig_() {
   const props = PropertiesService.getScriptProperties();
+  const environment = String(props.getProperty('INVOICE_ENV') || 'PRODUCTION').trim().toUpperCase();
   const baseUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim().replace(/\/+$/, '');
   const apiSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
-  if (!/^https:\/\/shwe-mya-invoice\.tz94s44kjv\.workers\.dev$/.test(baseUrl)) {
-    throw new Error('INVOICE_WORKER_URL is missing or is not the approved Production Worker URL.');
+  const approvedUrls = {
+    PRODUCTION: 'https://shwe-mya-invoice.tz94s44kjv.workers.dev',
+    TEST: 'https://shwe-mya-invoice-test.tz94s44kjv.workers.dev'
+  };
+  if (!Object.prototype.hasOwnProperty.call(approvedUrls, environment)) {
+    throw new Error('INVOICE_ENV must be PRODUCTION or TEST.');
+  }
+  if (!baseUrl || baseUrl !== approvedUrls[environment]) {
+    throw new Error('INVOICE_WORKER_URL does not match the approved Worker for ' + environment + '.');
   }
   if (!apiSecret) throw new Error('APPS_SCRIPT_WEBHOOK_SECRET is missing from Script Properties.');
-  return { baseUrl: baseUrl, apiSecret: apiSecret };
+  return { baseUrl: baseUrl, apiSecret: apiSecret, environment: environment };
 }
 
 function invoicePostWorker_(path, body) {
