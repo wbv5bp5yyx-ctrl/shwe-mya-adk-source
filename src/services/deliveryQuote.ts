@@ -15,7 +15,7 @@ export async function quoteBasketWithDelivery(input: {
   origin: string
   destination: string
   lines: BasketLine[]
-  demoRateConfirmed: boolean
+  demoRateConfirmed?: boolean
 }): Promise<CheckoutQuote> {
   if (/myanmar/i.test(input.origin) && /japan/i.test(input.destination)) {
     return { status: 'redirect', destination: 'S_AND_M_STORE' }
@@ -28,7 +28,6 @@ export async function quoteBasketWithDelivery(input: {
     destination: input.destination,
     totalWeightKg,
     routeRows: read.rows,
-    demoRateConfirmed: input.demoRateConfirmed,
   })
   if (route.status !== 'quoted') {
     return route.status === 'redirect' ? route : { status: 'staff_check', reason: route.reason }
