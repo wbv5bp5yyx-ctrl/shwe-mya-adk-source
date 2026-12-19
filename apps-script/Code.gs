@@ -1774,3 +1774,82 @@ function checkHandoverDebug() {
 
   Logger.log(value || 'No diagnostic data found.');
 }
+
+/**
+ * Read-only deployment diagnostics. Logs presence flags only; never logs secret values.
+ * Run after installing the source and setting Script Properties.
+ */
+function inspectBackendConfiguration() {
+  const props = PropertiesService.getScriptProperties();
+  const workerUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim();
+  const result = {
+    checkedAt: new Date().toISOString(),
+    webAppUrlConfigured: !!ScriptApp.getService().getUrl(),
+    invoiceWorkerUrlConfigured: /^https:\/\/shwe-mya-invoice\.tz94s44kjv\.workers\.dev$/.test(workerUrl),
+    appScriptWebhookSecretConfigured: !!props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET'),
+    handoverSecretConfigured: !!props.getProperty('HANDOVER_WEBHOOK_SECRET'),
+    staffBotTokenConfigured: !!props.getProperty('STAFF_BOT_TOKEN'),
+    staffChatIdConfigured: !!props.getProperty('CHAT_ID'),
+    telegramWebhookSecretConfigured: !!props.getProperty('TELEGRAM_WEBHOOK_SECRET')
+  };
+  Logger.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+/**
+ * Sends one fixed, customer-data-free staff notification.
+ * This test is deliberately one-shot: SENDING/UNKNOWN states must be checked
+ * in the staff group manually and are never automatically retried.
+ */
+function testStaffTelegramNotification() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('Another script operation is running.');
+
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const prior = String(props.getProperty('STAFF_TELEGRAM_TEST_STATUS') || '').trim().toUpperCase();
+    if (prior === 'SENT') {
+      return {
+        success: true,
+        alreadySent: true,
+        sentAt: props.getProperty('STAFF_TELEGRAM_TEST_SENT_AT') || null,
+        messageId: props.getProperty('STAFF_TELEGRAM_TEST_MESSAGE_ID') || null
+      };
+    }
+    if (prior) {
+      throw new Error('A previous Telegram test attempt is unresolved (' + prior + '). Check the staff group before any retry.');
+    }
+    if (!props.getProperty('STAFF_BOT_TOKEN') || !props.getProperty('CHAT_ID')) {
+      throw new Error('STAFF_BOT_TOKEN or CHAT_ID is missing.');
+    }
+
+    props.setProperty('STAFF_TELEGRAM_TEST_STATUS', 'SENDING');
+    props.setProperty('STAFF_TELEGRAM_TEST_STARTED_AT', new Date().toISOString());
+    try {
+      const sent = sendStaffTelegram_(
+        'SHWE & MYA BACKEND TEST\n\n' +
+        'Staff Telegram notification connection check.\n' +
+        'No customer, order or payment data is included.'
+      );
+      const sentAt = new Date().toISOString();
+      props.setProperties({
+        STAFF_TELEGRAM_TEST_STATUS: 'SENT',
+        STAFF_TELEGRAM_TEST_SENT_AT: sentAt,
+        STAFF_TELEGRAM_TEST_MESSAGE_ID: String(sent.message_id || '')
+      });
+      return {
+        success: true,
+        alreadySent: false,
+        sentAt: sentAt,
+        messageId: String(sent.message_id || '')
+      };
+    } catch (error) {
+      props.setProperty('STAFF_TELEGRAM_TEST_STATUS', 'UNKNOWN');
+      props.setProperty('STAFF_TELEGRAM_TEST_ERROR', String(error.message || error).substring(0, 500));
+      throw error;
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
