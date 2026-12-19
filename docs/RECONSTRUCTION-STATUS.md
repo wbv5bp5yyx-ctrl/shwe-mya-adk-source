@@ -14,7 +14,7 @@
 - No Orders or Payments transaction rows were read. No Production Sheet writes were performed.
 - The exact `findRows` input contract was observed in a read-only test: `spreadsheetId`, `sheetName`, `searchColumn`, `searchValue`; output includes `rows[].rowIndex`, `rows[].values`, and `totalMatches`.
 - The Product row mapper was corrected to accept a returned A:L row when trailing Expire Date M is blank and omitted by Sheets.
-- One earlier Category fallback Preview response exposed a raw JSON payload. The Development Preview playbook was edited to require plain Burmese numbered text; that formatting correction has not yet been re-tested.
+- One earlier Category fallback Preview response exposed raw JSON. After the playbook correction, the `ငါးခြောက်` category query was re-tested: it returned 8 candidates in readable Burmese numbered text and explicitly warned that expiry data was blank and required staff confirmation.
 
 ## Added to GitHub
 
