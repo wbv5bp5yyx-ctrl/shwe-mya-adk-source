@@ -431,6 +431,20 @@ async function verifyMetaSignature(rawBytes, signatureHeader, appSecret) {
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
   return diff === 0;
 }
+function getRequestApiKey(request, url) {
+  const header = request.headers.get("X-API-Key");
+  if (header && header.trim()) return header.trim();
+
+  // Query parameter names are case-sensitive in URLSearchParams. Botpress
+  // may normalize API-key parameter casing, so accept common API-key aliases
+  // while still requiring the exact configured secret value.
+  for (const [name, value] of url.searchParams.entries()) {
+    const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (normalized === "xapikey" || normalized === "apikey") return String(value || "").trim();
+  }
+
+  return (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+}
 function constantTimeStringEqual(a, b) {
   a = String(a || ''); b = String(b || '');
   if (a.length !== b.length) return false;
@@ -453,15 +467,16 @@ export default {
     const webhookResponse = await handleMetaWebhook(request, env, url);
     if (webhookResponse) return webhookResponse;
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ service: "shwe-mya-invoice", status: "ok", pdfBinding: !!env.BROWSER, r2Binding: !!env.INVOICE_BUCKET, authConfigured: !!env.APPS_SCRIPT_WEBHOOK_SECRET });
+      return json({ service: "shwe-mya-invoice", status: "ok", pdfBinding: !!env.BROWSER, r2Binding: !!env.INVOICE_BUCKET, authConfigured: !!env.APPS_SCRIPT_WEBHOOK_SECRET, imageAuthConfigured: !!env.BOTPRESS_IMAGE_API_KEY });
     }
     if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image") || (request.method !== "GET" && request.method !== "POST"))
       return json({ error: "Not Found" }, 404);
     const expected = url.pathname === "/send-product-image"
       ? env.BOTPRESS_IMAGE_API_KEY
       : env.APPS_SCRIPT_WEBHOOK_SECRET;
-    const received = request.headers.get("X-API-Key") || url.searchParams.get("X-Api-Key") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-    if (!expected || received !== expected) return json({ error: "Unauthorized" }, 401);
+    const expectedKey = String(expected || "").trim();
+    const received = getRequestApiKey(request, url);
+    if (!expectedKey || !received || !constantTimeStringEqual(received, expectedKey)) return json({ error: "Unauthorized" }, 401);
     if (request.method === "GET" && url.pathname === "/meta/token-check") { try { return json(await metaTokenStatus(env)); } catch (e) { return json({error:"Meta token check failed",detail:String(e.message || e)},502); } }
     if (request.method === "POST" && url.pathname === "/send-invoice") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendInvoiceToMessenger(env,d); return json(result.body,result.status); }
     if (request.method === "POST" && url.pathname === "/send-product-image") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendProductImageToMessenger(env,d); return json(result.body,result.status); }
