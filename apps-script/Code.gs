@@ -1097,7 +1097,7 @@ function getVerifiedInvoiceData_(payload) {
         items: snapshot.lines.map(function (line) {
           return { name: line.productName, quantity: line.quantity, unitPrice: line.unitPrice };
         }),
-        psid: /^\\d{5,30}$/.test(psid) ? psid : '',
+        psid: /^\d{5,30}$/.test(psid) ? psid : '',
         lastCustomerMessageAt: lastCustomerAt,
         snapshotCapturedAt: snapshot.capturedAt
       }
