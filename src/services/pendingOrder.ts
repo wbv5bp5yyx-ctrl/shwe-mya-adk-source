@@ -30,10 +30,7 @@ export async function appendPendingOrder(
       Math.abs(snapshot.goodsSubtotal - order.goodsSubtotal) > 0.000001 ||
       Math.abs(snapshot.deliveryFee - order.deliveryFee) > 0.000001 ||
       Math.abs(snapshot.total - order.total) > 0.000001 ||
-      snapshot.lines.some((line, index) =>
-        line.quantity !== Number(quantityEntries[index]) ||
-        line.productName !== productEntries[index]
-      )) {
+      snapshot.lines.some((line, index) => line.quantity !== Number(quantityEntries[index]))) {
     return { status: 'staff_check', reason: 'order_snapshot_mismatch' }
   }
   try {
