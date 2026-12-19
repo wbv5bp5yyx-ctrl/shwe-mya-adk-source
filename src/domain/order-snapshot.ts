@@ -48,6 +48,7 @@ export function createOrderSnapshot(input: {
     return { ok: false, reason: 'snapshot_totals_invalid' }
   }
   const currency = input.lines[0].currency
+  if (currency !== 'Ks' && currency !== '¥') return { ok: false, reason: 'snapshot_currency_invalid' }
   if (input.lines.some(line =>
     !line.sku.trim() || !line.productName.trim() ||
     !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
