@@ -62,4 +62,4 @@ assert.throws(
   /invalid JSON/
 );
 
-console.log('Invoice module configuration and Worker transport tests passed (12 assertions).');
+console.log('Invoice module configuration and Worker transport tests passed (11 assertions).');
