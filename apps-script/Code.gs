@@ -576,12 +576,6 @@ function sendTelegramPhoto_(blob, caption) {
 }
 
 /**
- * Receives a Meta-verified image attachment. It accepts only Meta CDN URLs,
- * associates the image with one unique pending payment by PSID and sends the
- * actual image bytes to the private staff Telegram group. A screenshot is never
- * treated as payment confirmation.
- */
-/**
  * Receives a Meta-verified image attachment, matches it to one unique pending
  * payment where possible, and forwards the actual image bytes directly to the
  * private staff Telegram group. It never stores the screenshot in Google Drive.
