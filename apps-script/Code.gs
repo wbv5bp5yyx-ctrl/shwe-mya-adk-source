@@ -485,42 +485,7 @@ return ContentService.createTextOutput('OK');
 }
 
 
-/**
- * Bootstrap the Telegram payment-button allowlist from admins of the configured
- * private staff group. Run this once manually after deployment. Every non-bot
- * creator/administrator of CHAT_ID will be allowed to confirm/reject payments.
- */
-function bootstrapStaffAllowedUserIdsFromGroupAdmins() {
-  const props = PropertiesService.getScriptProperties();
-  const chatId = String(props.getProperty('CHAT_ID') || '').trim();
-  if (!chatId) throw new Error('CHAT_ID is missing from Script Properties.');
-
-  const admins = telegramApi_('getChatAdministrators', { chat_id: chatId });
-  const ids = (Array.isArray(admins) ? admins : [])
-    .filter(function (entry) {
-      return entry && entry.user && !entry.user.is_bot &&
-        (entry.status === 'creator' || entry.status === 'administrator');
-    })
-    .map(function (entry) { return String(entry.user.id || '').trim(); })
-    .filter(function (id) { return /^\d+$/.test(id); });
-
-  const uniqueIds = Array.from(new Set(ids));
-  if (!uniqueIds.length) {
-    throw new Error('No human Telegram group administrators were returned. Check the staff bot permissions and CHAT_ID.');
-  }
-
-  props.setProperty('STAFF_ALLOWED_USER_IDS', uniqueIds.join(','));
-  Logger.log('STAFF_ALLOWED_USER_IDS configured from staff-group administrators. Approved user count: ' + uniqueIds.length);
-  return { success: true, allowedUserCount: uniqueIds.length };
-}
-
-function checkStaffAllowedUserIds() {
-  const ids = String(PropertiesService.getScriptProperties().getProperty('STAFF_ALLOWED_USER_IDS') || '')
-    .split(/[;,\s]+/).map(function (id) { return id.trim(); })
-    .filter(function (id) { return /^\d+$/.test(id); });
-  Logger.log('Valid staff Telegram IDs configured: ' + ids.length);
-  return { configured: ids.length > 0, count: ids.length };
-}
+// STAFF_ALLOWED_USER_IDS is no longer used. Payment buttons verify live group membership.
 
 function getOrCreatePaymentProofFolder_() {
   const props = PropertiesService.getScriptProperties();
@@ -899,6 +864,31 @@ function handleMetaMessengerActivity_(payload) {
   }
 }
 
+
+/**
+ * Checks current Telegram group membership at click time.
+ * creator, administrator and member are allowed. A restricted user is allowed
+ * only while Telegram reports is_member=true. Left/kicked/unknown are denied.
+ * Fail closed if Telegram API cannot verify membership.
+ */
+function isCurrentStaffGroupMember_(chatId, userId) {
+  try {
+    const numericUserId = Number(userId);
+    if (!Number.isSafeInteger(numericUserId) || numericUserId <= 0) return false;
+    const member = telegramApi_('getChatMember', {
+      chat_id: String(chatId),
+      user_id: numericUserId
+    });
+    if (!member || !member.status) return false;
+    if (member.status === 'creator' || member.status === 'administrator' || member.status === 'member') return true;
+    if (member.status === 'restricted') return member.is_member === true;
+    return false;
+  } catch (error) {
+    Logger.log('Telegram group membership verification failed closed: ' + error.message);
+    return false;
+  }
+}
+
 function handlePaymentCallback_(callback) {
 const callbackId = callback.id;
 const callbackData = String(callback.data || '');
@@ -930,23 +920,12 @@ Logger.log('Unauthorized Telegram group.');
 return;
 }
 
-// 2A. Allow only explicitly approved staff Telegram user IDs.
-// Set Script Property STAFF_ALLOWED_USER_IDS to comma-separated numeric IDs.
-const allowedStaffIds = String(
-  props.getProperty('STAFF_ALLOWED_USER_IDS') || ''
-).split(/[;,\s]+/).map(function (id) {
-  return id.trim();
-}).filter(function (id) {
-  return /^\d+$/.test(id);
-});
-
-const invokingUserId = String(
-  callback.from && callback.from.id || ''
-).trim();
-
-if (!allowedStaffIds.length || !invokingUserId ||
-    allowedStaffIds.indexOf(invokingUserId) === -1) {
-  Logger.log('Unauthorized Telegram staff user.');
+// 2A. Any current member of this exact staff group may confirm/reject.
+// Membership is checked live for every button click; admins are not required.
+const invokingUserId = String(callback.from && callback.from.id || '').trim();
+if (!/^\d+$/.test(invokingUserId) ||
+    !isCurrentStaffGroupMember_(expectedChatId, invokingUserId)) {
+  Logger.log('Callback user is not a current member of the configured staff group.');
   return;
 }
 
