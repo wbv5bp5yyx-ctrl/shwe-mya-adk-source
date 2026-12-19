@@ -464,6 +464,20 @@ if (handoverData && handoverData.event === 'get_messenger_activity') {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+if (handoverData && handoverData.event === 'capture_test_recipient') {
+  const result = captureTestRecipient_(handoverData);
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+if (handoverData && handoverData.event === 'get_test_recipient_psid') {
+  const result = getTestRecipientPsid_(handoverData);
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
 if (handoverData && handoverData.event === 'get_product_image_data') {
   const result = getProductImageData_(handoverData);
   return ContentService
@@ -916,6 +930,47 @@ function isCurrentStaffGroupMember_(chatId, userId) {
   }
 }
 
+
+
+
+function captureTestRecipient_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const expectedSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '');
+  if (!expectedSecret || String(payload && payload.secret || '') !== expectedSecret) {
+    return { success:false, authorized:false, reason:'unauthorized' };
+  }
+  const psid = String(payload && payload.psid || '').trim();
+  const profileName = String(payload && payload.profileName || '').trim();
+  const normalizedName = profileName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!/^\d{5,30}$/.test(psid)) return { success:false, authorized:false, reason:'invalid_psid' };
+  if (normalizedName !== 'thaeeisung' && normalizedName !== 'thaeeisungacc') {
+    return { success:false, authorized:false, reason:'profile_name_not_exact_test_recipient' };
+  }
+
+  const propertyKey = 'THAE_EI_SUNG_MESSENGER_PSID';
+  const existing = String(props.getProperty(propertyKey) || '').trim();
+  if (existing && existing !== psid) {
+    return { success:false, authorized:false, reason:'test_recipient_psid_conflict' };
+  }
+  props.setProperty(propertyKey, psid);
+  props.setProperty('THAE_EI_SUNG_MESSENGER_PROFILE_NAME', profileName);
+  props.setProperty('THAE_EI_SUNG_MESSENGER_LAST_SEEN', new Date().toISOString());
+  return { success:true, authorized:true, captured:true };
+}
+
+function getTestRecipientPsid_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const expectedSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '');
+  if (!expectedSecret || String(payload && payload.secret || '') !== expectedSecret) {
+    return { success:false, authorized:false, reason:'unauthorized' };
+  }
+  const psid = String(props.getProperty('THAE_EI_SUNG_MESSENGER_PSID') || '').trim();
+  const profileName = String(props.getProperty('THAE_EI_SUNG_MESSENGER_PROFILE_NAME') || '').trim();
+  if (!/^\d{5,30}$/.test(psid)) {
+    return { success:false, authorized:false, reason:'test_recipient_not_registered' };
+  }
+  return { success:true, authorized:true, psid:psid, profileName:profileName };
+}
 
 
 /**
