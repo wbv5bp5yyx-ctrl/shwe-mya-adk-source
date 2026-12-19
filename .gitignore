@@ -6,3 +6,4 @@ dist/
 agent.local.json
 agent.json
 *.log
+.test-dist/
