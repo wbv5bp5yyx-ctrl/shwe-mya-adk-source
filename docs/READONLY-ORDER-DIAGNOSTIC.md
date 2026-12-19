@@ -64,3 +64,30 @@ The handler uses existing Script Property \`APPS_SCRIPT_WEBHOOK_SECRET\` to veri
 - Cloudflare Worker route deployment is isolated to the new route and reuses the existing Botpress API-key secret. Existing routes and bindings must remain unchanged.
 - No diagnostic call is permitted until Apps Script Web App deployment is updated and Botpress Draft tool references both PSID tags.
 - No Botpress publish, customer message, order append, or production sheet mutation is part of this implementation.
+
+## Follow-up implementation state — dedicated key and Botpress credential blocker (2026-12-19)
+
+A dedicated diagnostic credential and endpoint have now been created without changing the product-image authentication:
+
+- Cloudflare secret binding `READONLY_DIAGNOSTIC_API_KEY` was added. Secret values are not stored in GitHub or Notion.
+- Dedicated endpoint: `POST /botpress/diagnostic`. It validates the same strict PSID equality, recent Meta activity, exact Orders header schema, and read-only row-match rules.
+- Cloudflare Worker Version 20 (`8d9a9397-acdf-4c71-8df6-29bb3b26b4b1`) is deployed at 100% traffic. Deployment ID: `869e6b1a-e366-4159-8a03-223059781e1a`.
+- Version metadata enables query-string redaction. No diagnostic key is embedded in the repository or response text.
+- The previous `/botpress/secure` and product-image route continue to use `BOTPRESS_IMAGE_API_KEY`; the product-image tool was not edited.
+
+**Botpress credential configuration is currently blocked by the connected management API.** Its `create_http_tool` operation rejects API credentials in static headers (`credential_header_not_allowed`) and query parameters (`credential_query_not_allowed`), and the exposed create/update schemas do not provide an API-key authentication setter. The existing Botpress HTTP tool's stored credential is hidden and cannot be copied to a new tool. Therefore no separate Botpress diagnostic tool was created and no Playbook 08 reference was changed.
+
+## Messenger PSID binding findings
+
+- Live conversation metadata confirms channel `messenger`.
+- Botpress's official Messenger documentation confirms the tag names `event.tags.message['messenger:senderId']` and `event.tags.user['messenger:id']`.
+- The last live runtime call still recorded both tool inputs as empty strings. The current published tool therefore did not receive usable PSIDs. The separate Worker endpoint is ready to reject missing/mismatched values, but Botpress-side runtime binding still needs a working direct-variable mapping.
+- Do not use a Botpress user ID, conversation ID, Telegram ID, customer-supplied ID or guessed value as a fallback.
+
+## Verification status
+
+- Worker Version 20 deployment and the separate secret binding are confirmed.
+- The Botpress credential attachment is not complete.
+- The direct Messenger tag interpolation has not been runtime-tested because a new authenticated Botpress tool could not be created.
+- No PSID gate passed, no Apps Script diagnostic ran, no `Orders!A1:T1` read occurred, and no order rows were searched.
+- No production order was appended, edited or deleted; no Telegram/Messenger notification or invoice was sent.
