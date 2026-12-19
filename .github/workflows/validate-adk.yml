@@ -1,0 +1,51 @@
+name: Validate ADK source
+
+on:
+  push:
+    branches:
+      - customer-catalog-validation-2026-12-19
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adk-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install repository dependencies
+        run: npm install --no-audit --no-fund --package-lock=false
+
+      - name: Run adapter tests
+        run: npm run test:adapters
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Install Botpress ADK CLI
+        run: curl -fsSL https://github.com/botpress/adk/releases/latest/download/install.sh | bash
+
+      - name: Verify ADK CLI
+        run: adk --version
+
+      - name: Validate ADK project
+        run: adk check
+
+      - name: Build ADK project
+        run: adk build
