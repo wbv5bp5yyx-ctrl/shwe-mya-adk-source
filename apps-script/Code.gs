@@ -449,6 +449,13 @@ if (handoverData && handoverData.event === 'meta_payment_proof') {
     .createTextOutput(JSON.stringify(result))
     .setMimeType(ContentService.MimeType.JSON);
 }
+
+if (handoverData && handoverData.event === 'get_verified_invoice_data') {
+  const result = getVerifiedInvoiceData_(handoverData);
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
 }
 
 if (
@@ -886,6 +893,217 @@ function isCurrentStaffGroupMember_(chatId, userId) {
   } catch (error) {
     Logger.log('Telegram group membership verification failed closed: ' + error.message);
     return false;
+  }
+}
+
+
+/**
+ * Returns invoice data only after re-reading the exact Orders snapshot and the
+ * matching staff-verified Payments row. No caller-supplied invoice fields are
+ * trusted. This endpoint is called only by the authenticated Cloudflare Worker.
+ */
+function getVerifiedInvoiceData_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const expectedSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '');
+  const receivedSecret = String(payload && payload.secret || '');
+  if (!expectedSecret || receivedSecret !== expectedSecret) {
+    return { success: false, authorized: false, reason: 'unauthorized' };
+  }
+
+  const orderId = String(payload && payload.orderId || '').trim();
+  const paymentId = String(payload && payload.paymentId || '').trim();
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(orderId) ||
+      !/^[A-Za-z0-9_-]{1,80}$/.test(paymentId)) {
+    return { success: false, authorized: false, reason: 'invalid_identifiers' };
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    return { success: false, authorized: false, reason: 'verification_busy' };
+  }
+
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) return { success: false, authorized: false, reason: 'spreadsheet_unavailable' };
+    const orders = ss.getSheetByName('Orders');
+    const payments = ss.getSheetByName('Payments');
+    if (!orders || !payments) return { success: false, authorized: false, reason: 'required_sheet_missing' };
+
+    const orderLastRow = orders.getLastRow();
+    const orderLastCol = orders.getLastColumn();
+    const paymentLastRow = payments.getLastRow();
+    const paymentLastCol = payments.getLastColumn();
+    if (orderLastRow < 2 || paymentLastRow < 2 || !orderLastCol || !paymentLastCol) {
+      return { success: false, authorized: false, reason: 'records_not_found' };
+    }
+
+    const orderHeaders = orders.getRange(1, 1, 1, orderLastCol).getDisplayValues()[0]
+      .map(function (value) { return String(value || '').trim(); });
+    const paymentHeaders = payments.getRange(1, 1, 1, paymentLastCol).getDisplayValues()[0]
+      .map(function (value) { return String(value || '').trim(); });
+    const oi = {};
+    const pi = {};
+    orderHeaders.forEach(function (name, index) { oi[name] = index; });
+    paymentHeaders.forEach(function (name, index) { pi[name] = index; });
+
+    const requiredOrder = [
+      'Order ID', 'Customer Name', 'Products', 'Quantity', 'Subtotal',
+      'Delivery Fee', 'Total', 'Address', 'Order Status',
+      'Order Line Snapshot JSON'
+    ];
+    const requiredPayment = [
+      'Payment ID', 'Order ID', 'Amount', 'Currency',
+      'Payment Status', 'Verified By', 'Verified At'
+    ];
+    if (requiredOrder.some(function (name) { return oi[name] === undefined; }) ||
+        requiredPayment.some(function (name) { return pi[name] === undefined; })) {
+      return { success: false, authorized: false, reason: 'required_headers_missing' };
+    }
+
+    const orderMatches = orders.getRange(2, oi['Order ID'] + 1, orderLastRow - 1, 1)
+      .createTextFinder(orderId).matchEntireCell(true).findAll();
+    const paymentMatches = payments.getRange(2, pi['Payment ID'] + 1, paymentLastRow - 1, 1)
+      .createTextFinder(paymentId).matchEntireCell(true).findAll();
+    if (orderMatches.length !== 1 || paymentMatches.length !== 1) {
+      return { success: false, authorized: false, reason: 'record_not_unique' };
+    }
+
+    const orderRowNumber = orderMatches[0].getRow();
+    const paymentRowNumber = paymentMatches[0].getRow();
+    const orderRange = orders.getRange(orderRowNumber, 1, 1, orderLastCol);
+    const paymentRange = payments.getRange(paymentRowNumber, 1, 1, paymentLastCol);
+    const orderValues = orderRange.getValues()[0];
+    const orderDisplay = orderRange.getDisplayValues()[0];
+    const paymentValues = paymentRange.getValues()[0];
+    const paymentDisplay = paymentRange.getDisplayValues()[0];
+
+    if (String(orderDisplay[oi['Order ID']] || '').trim() !== orderId ||
+        String(paymentDisplay[pi['Payment ID']] || '').trim() !== paymentId ||
+        String(paymentDisplay[pi['Order ID']] || '').trim() !== orderId) {
+      return { success: false, authorized: false, reason: 'identifier_mismatch' };
+    }
+    if (String(orderDisplay[oi['Order Status']] || '').trim().toUpperCase() !== 'CONFIRMED' ||
+        String(paymentDisplay[pi['Payment Status']] || '').trim().toUpperCase() !== 'PAID') {
+      return { success: false, authorized: false, reason: 'order_or_payment_not_confirmed' };
+    }
+
+    const verifiedBy = String(paymentDisplay[pi['Verified By']] || '').trim();
+    const verifiedAtValue = paymentValues[pi['Verified At']];
+    const verifiedAtDate = verifiedAtValue instanceof Date
+      ? verifiedAtValue
+      : new Date(String(verifiedAtValue || paymentDisplay[pi['Verified At']] || ''));
+    if (!verifiedBy || !Number.isFinite(verifiedAtDate.getTime())) {
+      return { success: false, authorized: false, reason: 'staff_verification_missing' };
+    }
+
+    const snapshotText = String(orderValues[oi['Order Line Snapshot JSON']] || '').trim();
+    if (!snapshotText) return { success: false, authorized: false, reason: 'order_snapshot_missing' };
+    let snapshot;
+    try { snapshot = JSON.parse(snapshotText); }
+    catch (_) { return { success: false, authorized: false, reason: 'order_snapshot_invalid_json' }; }
+
+    if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.lines) ||
+        snapshot.lines.length < 1 || snapshot.lines.length > 100 ||
+        (snapshot.currency !== 'Ks' && snapshot.currency !== '¥') ||
+        typeof snapshot.capturedAt !== 'string' || !snapshot.capturedAt.trim() ||
+        !snapshot.deliveryRoute || !String(snapshot.deliveryRoute.origin || '').trim() ||
+        !String(snapshot.deliveryRoute.destination || '').trim() ||
+        !String(snapshot.deliveryRoute.routeCode || '').trim() ||
+        !Number.isFinite(snapshot.deliveryRatePerKg) || snapshot.deliveryRatePerKg <= 0 ||
+        !Number.isFinite(snapshot.deliveryFee) || snapshot.deliveryFee < 0 ||
+        !Number.isFinite(snapshot.goodsSubtotal) || snapshot.goodsSubtotal <= 0 ||
+        !Number.isFinite(snapshot.totalWeightKg) || snapshot.totalWeightKg <= 0 ||
+        !Number.isSafeInteger(snapshot.billableWeightKg) || snapshot.billableWeightKg <= 0 ||
+        !Number.isFinite(snapshot.total) || snapshot.total <= 0) {
+      return { success: false, authorized: false, reason: 'order_snapshot_invalid_shape' };
+    }
+
+    let subtotal = 0;
+    let totalWeightKg = 0;
+    for (let index = 0; index < snapshot.lines.length; index++) {
+      const line = snapshot.lines[index];
+      if (!line || !String(line.sku || '').trim() ||
+          !String(line.productName || '').trim() ||
+          !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
+          !Number.isFinite(line.unitPrice) || line.unitPrice <= 0 ||
+          !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0 ||
+          line.currency !== snapshot.currency || typeof line.sale !== 'boolean') {
+        return { success: false, authorized: false, reason: 'order_snapshot_invalid_line' };
+      }
+      subtotal += line.quantity * line.unitPrice;
+      totalWeightKg += line.quantity * line.unitWeightKg;
+    }
+    const billableWeightKg = Math.ceil(totalWeightKg);
+    const freeDelivery = snapshot.currency === '¥' &&
+      snapshot.lines.every(function (line) { return line.sale === false; }) &&
+      subtotal >= 8000;
+    const expectedDeliveryFee = freeDelivery ? 0 : billableWeightKg * snapshot.deliveryRatePerKg;
+    if (Math.abs(subtotal - snapshot.goodsSubtotal) > 0.000001 ||
+        Math.abs(totalWeightKg - snapshot.totalWeightKg) > 0.000001 ||
+        billableWeightKg !== snapshot.billableWeightKg ||
+        Math.abs(expectedDeliveryFee - snapshot.deliveryFee) > 0.000001 ||
+        Math.abs(subtotal + expectedDeliveryFee - snapshot.total) > 0.000001) {
+      return { success: false, authorized: false, reason: 'order_snapshot_totals_invalid' };
+    }
+
+    function trustedMoney(value) {
+      if (typeof value === 'number') return Number.isSafeInteger(value) ? value : NaN;
+      const cleaned = String(value == null ? '' : value)
+        .replace(/,/g, '')
+        .replace(/ks|mmk|¥|ကျပ်|ယန်း/gi, '')
+        .trim();
+      if (!cleaned) return NaN;
+      const number = Number(cleaned);
+      return Number.isSafeInteger(number) ? number : NaN;
+    }
+    const recordedSubtotal = trustedMoney(orderValues[oi['Subtotal']]);
+    const recordedDelivery = trustedMoney(orderValues[oi['Delivery Fee']]);
+    const recordedTotal = trustedMoney(orderValues[oi['Total']]);
+    const paymentAmount = trustedMoney(paymentValues[pi['Amount']]);
+    const paymentCurrency = String(paymentDisplay[pi['Currency']] || '').trim();
+    if (recordedSubtotal !== snapshot.goodsSubtotal ||
+        recordedDelivery !== snapshot.deliveryFee ||
+        recordedTotal !== snapshot.total ||
+        paymentAmount !== snapshot.total ||
+        paymentCurrency !== snapshot.currency) {
+      return { success: false, authorized: false, reason: 'sheet_amount_or_currency_mismatch' };
+    }
+
+    const customerName = String(orderDisplay[oi['Customer Name']] || '').trim();
+    const address = String(orderDisplay[oi['Address']] || '').trim();
+    if (!customerName || !address) {
+      return { success: false, authorized: false, reason: 'invoice_customer_fields_missing' };
+    }
+    const phone = oi['Phone Number'] === undefined ? '' : String(orderDisplay[oi['Phone Number']] || '').trim();
+    const psid = oi['Messenger PSID'] === undefined ? '' : String(orderDisplay[oi['Messenger PSID']] || '').trim();
+    const lastCustomerAt = oi['Last Customer At'] === undefined ? '' : String(orderDisplay[oi['Last Customer At']] || '').trim();
+
+    return {
+      success: true,
+      authorized: true,
+      invoice: {
+        invoiceNumber: 'INV-' + orderId,
+        orderId: orderId,
+        paymentId: paymentId,
+        paymentStatus: 'Paid',
+        verifiedBy: verifiedBy,
+        verifiedAt: verifiedAtDate.toISOString(),
+        customerName: customerName,
+        phone: phone,
+        address: address,
+        currency: snapshot.currency,
+        createdAt: snapshot.capturedAt,
+        deliveryFee: snapshot.deliveryFee,
+        items: snapshot.lines.map(function (line) {
+          return { name: line.productName, quantity: line.quantity, unitPrice: line.unitPrice };
+        }),
+        psid: /^\\d{5,30}$/.test(psid) ? psid : '',
+        lastCustomerMessageAt: lastCustomerAt,
+        snapshotCapturedAt: snapshot.capturedAt
+      }
+    };
+  } finally {
+    lock.releaseLock();
   }
 }
 
