@@ -122,11 +122,56 @@ function checkMessengerWindow(data) {
 function deliveryMarkerOptions() {
   return { httpMetadata:{contentType:"application/json",cacheControl:"no-store"} };
 }
-async function sendInvoiceToMessenger(env, data) {
-  if (!data || !validId(data.invoiceNumber) || !validId(data.orderId)) return { status:400, body:{error:"Valid invoiceNumber and orderId are required."} };
-  if (data.paymentStatus !== "Paid" || !String(data.verifiedBy || "").trim() || !Number.isFinite(Date.parse(String(data.verifiedAt || ""))))
-    return { status:400, body:{error:"Only staff-verified PAID invoices can be sent."} };
-  if (!/^\d{5,30}$/.test(String(data.psid || ""))) return { status:400, body:{error:"Valid Messenger PSID is required."} };
+
+async function fetchTrustedInvoiceData(env, requestData) {
+  const orderId = String(requestData && requestData.orderId || '').trim();
+  const paymentId = String(requestData && requestData.paymentId || '').trim();
+  if (!validId(orderId) || !validId(paymentId)) {
+    return { ok:false, status:400, error:'Valid orderId and paymentId are required.' };
+  }
+  if (!env.APPS_SCRIPT_EXEC_URL || !env.APPS_SCRIPT_WEBHOOK_SECRET) {
+    return { ok:false, status:503, error:'Trusted Apps Script invoice verification is not configured.' };
+  }
+  let response;
+  try {
+    response = await fetch(env.APPS_SCRIPT_EXEC_URL, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        event:'get_verified_invoice_data',
+        orderId:orderId,
+        paymentId:paymentId,
+        secret:env.APPS_SCRIPT_WEBHOOK_SECRET
+      })
+    });
+  } catch (error) {
+    return { ok:false, status:502, error:'Trusted Apps Script verification request failed.' };
+  }
+  let result;
+  try { result = await response.json(); }
+  catch (_) { return { ok:false, status:502, error:'Trusted Apps Script returned invalid JSON.' }; }
+  if (!response.ok || !result || result.success !== true || result.authorized !== true || !result.invoice) {
+    return {
+      ok:false,
+      status:response.ok ? 403 : 502,
+      error:'Apps Script did not authorize this invoice.',
+      reason:result && result.reason ? String(result.reason) : 'verification_denied'
+    };
+  }
+  const invoice = result.invoice;
+  if (invoice.orderId !== orderId || invoice.paymentId !== paymentId) {
+    return { ok:false, status:409, error:'Trusted invoice identifiers do not match the request.' };
+  }
+  return { ok:true, data:invoice };
+}
+
+async function sendInvoiceToMessenger(env, requestData) {
+  const trusted = await fetchTrustedInvoiceData(env, requestData);
+  if (!trusted.ok) return { status:trusted.status, body:{error:trusted.error,reason:trusted.reason || null} };
+  const data = trusted.data;
+  const invoiceProblem = validateInvoice(data);
+  if (invoiceProblem) return { status:409, body:{error:invoiceProblem} };
+  if (!/^\d{5,30}$/.test(String(data.psid || ""))) return { status:409, body:{error:"Orders does not contain a verified Messenger PSID for this order."} };
   const windowCheck = checkMessengerWindow(data);
   if (!windowCheck.ok) return { status:windowCheck.status, body:{error:windowCheck.error} };
 
@@ -138,7 +183,7 @@ async function sendInvoiceToMessenger(env, data) {
   const pdf = await env.INVOICE_BUCKET.get(pdfKey);
   if (!pdf) return { status:404, body:{error:"Invoice PDF not found in R2.",key:pdfKey} };
   const pdfMetadata = pdf.customMetadata || {};
-  if (pdfMetadata.invoiceNumber !== data.invoiceNumber || pdfMetadata.orderId !== data.orderId || pdfMetadata.paymentStatus !== "PAID")
+  if (pdfMetadata.invoiceNumber !== data.invoiceNumber || pdfMetadata.orderId !== data.orderId || pdfMetadata.paymentId !== data.paymentId || pdfMetadata.snapshotCapturedAt !== data.snapshotCapturedAt || pdfMetadata.paymentStatus !== "PAID")
     return { status:409, body:{error:"Stored PDF metadata does not match this verified invoice and order.",key:pdfKey} };
 
   const markerKey = "invoice-delivery/" + data.invoiceNumber + ".json";
@@ -304,16 +349,20 @@ export default {
         return json({ error: "PDF generation failed", detail: String(error.message || error) }, 500);
       }
     }
-    let data;
-    try { data = await request.json(); } catch (_) { return json({ error: "Request body must be valid JSON." }, 400); }
+    let requestData;
+    try { requestData = await request.json(); } catch (_) { return json({ error: "Request body must be valid JSON." }, 400); }
+    const trusted = await fetchTrustedInvoiceData(env, requestData);
+    if (!trusted.ok) return json({ error: trusted.error, reason: trusted.reason || null }, trusted.status);
+    const data = trusted.data;
     const problem = validateInvoice(data);
-    if (problem) return json({ error: problem }, 400);
+    if (problem) return json({ error: problem }, 409);
+    if (data.invoiceNumber !== "INV-" + data.orderId) return json({ error: "Trusted invoice number does not match the assigned Order ID." }, 409);
     const key = "invoices/" + data.invoiceNumber + ".pdf";
     try {
       const existing = await env.INVOICE_BUCKET.head(key);
       if (existing) {
         const meta = existing.customMetadata || {};
-        if (meta.invoiceNumber !== data.invoiceNumber || meta.orderId !== data.orderId || meta.paymentStatus !== "PAID")
+        if (meta.invoiceNumber !== data.invoiceNumber || meta.orderId !== data.orderId || meta.paymentId !== data.paymentId || meta.snapshotCapturedAt !== data.snapshotCapturedAt || meta.paymentStatus !== "PAID")
           return json({ error: "Invoice number is already bound to a different or unverified order.", key: key }, 409);
         return json({ success: true, alreadyExists: true, key: key, bytes: existing.size });
       }
@@ -321,7 +370,7 @@ export default {
       const stored = await env.INVOICE_BUCKET.put(key, pdf, {
         onlyIf: { etagDoesNotMatch: "*" },
         httpMetadata: { contentType: "application/pdf", cacheControl: "private, no-store" },
-        customMetadata: { invoiceNumber: data.invoiceNumber, orderId: data.orderId, paymentStatus: "PAID" }
+        customMetadata: { invoiceNumber: data.invoiceNumber, orderId: data.orderId, paymentId: data.paymentId, snapshotCapturedAt: data.snapshotCapturedAt, verifiedAt: data.verifiedAt, paymentStatus: "PAID" }
       });
       if (!stored) {
         const raced = await env.INVOICE_BUCKET.head(key);
