@@ -97,4 +97,4 @@ duplicate.products.raw.push(row);
 duplicate.products.display.push([...duplicate.products.display[1]]);
 assert.equal(JSON.parse(JSON.stringify(duplicate.image({secret:'test-secret',sku:'SKU-01'}))).reason, 'sku_not_unique');
 
-console.log('Private Drive image retrieval tests passed (8 assertions).');
+console.log('Private Drive image retrieval tests passed (12 assertions).');
