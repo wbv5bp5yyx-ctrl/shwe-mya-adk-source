@@ -6,4 +6,7 @@ assert.match(source, /ScriptApp\.getService\(\)\.getUrl\(\)/);
 assert.doesNotMatch(source, /https:\/\/script\.google\.com\/macros\/s\//);
 assert.doesNotMatch(source, /function\s+inspectTestOrder\s*\(/);
 assert.match(source, /oi\['Order Line Snapshot JSON'\]\s*!==\s*19/);
-console.log('Apps Script deployment and invoice safety checks passed (4 assertions).');
+assert.match(source, /function\\s+inspectBackendConfiguration\\s*\\(/);
+assert.match(source, /function\\s+testStaffTelegramNotification\\s*\\(/);
+assert.match(source, /STAFF_TELEGRAM_TEST_STATUS/);
+console.log('Apps Script deployment and invoice safety checks passed (7 assertions).');
