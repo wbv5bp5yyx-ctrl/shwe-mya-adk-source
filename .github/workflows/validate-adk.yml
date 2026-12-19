@@ -36,6 +36,14 @@ jobs:
       - name: Install repository dependencies
         run: npm install --no-audit --no-fund --package-lock=false
 
+      - name: Syntax-check Apps Script sources
+        run: |
+          node --check --input-type=commonjs < apps-script/Code.gs
+          node --check --input-type=commonjs < apps-script/Invoice.gs
+
+      - name: Syntax-check Cloudflare Worker source
+        run: node --check --input-type=module < workers/shwe-mya-invoice/worker.js
+
       - name: Run adapter tests
         run: npm run test:adapters
 
