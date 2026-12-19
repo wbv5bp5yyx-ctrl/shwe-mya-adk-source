@@ -58,3 +58,11 @@ Both `shwe-mya-invoice` (production) and `shwe-mya-invoice-test` (test) are depl
 - https://botpress.com/docs/adk/project-structure/
 - https://www.botpress.com/docs/adk/setup/integrations/
 - https://docs.botpress.com/integrations/integration-guides/gsheets/
+
+## Latest production verification — 2026-12-19
+
+- Cloudflare Worker Version 16 is deployed to Production at 100% traffic. It was built from the PR #2 branch source and retains the Apps Script, secret, Browser Rendering and invoice R2 bindings.
+- Version 16 fixes the Invoice.gs response contract (`orderId` and `invoiceNumber`) and the Meta payment-proof `imageUrl` payload contract.
+- Production R2 `invoices/` currently has no PDF objects. No live invoice PDF, R2 storage or Messenger delivery E2E has been verified.
+- Apps Script deployment is user-reported but its active version and Script Properties remain independently unreadable. Botpress Draft is ready but no published agent definition exists; live customer messaging remains unpublished.
+- PR #2 remains Draft and unmerged. Syntax and static checks passed; the full adapter tests, typecheck and ADK build remain unverified.
