@@ -14,17 +14,17 @@ Verified on 2026-12-19:
 
 ## Safe implementation sequence
 
-1. Inspect the exact spreadsheet selected in the Development Bot using a read-only action. Confirm that it is an approved development/test spreadsheet before reading row data. Do not select or read the Production spreadsheet as a substitute.
-2. Inspect the Products tab and A:M shape and Delivery Rate tab A:F shape using read-only actions only.
-3. Confirm the integration action input/output schemas and the supported ADK runtime invocation mechanism. The MCP metadata currently exposes action names and readiness, but not the JSON input/output schema or an execution tool. Do not invent either.
-4. Implement the concrete read-only `ProductCatalogReader` and `DeliveryRateReader` adapters once the runtime invocation contract is established.
-5. Validate exact SKU, Product Name partial search, Category fallback only after a successful zero-row name result, row mapping, currency, stock, promotion, expiry, and delivery calculations with controlled test data.
-6. Implement Orders A:T append adapter with idempotency, leaving Order ID, Customer ID, and Telegram/User ID blank for staff. Preserve the immutable snapshot in T.
-7. Implement Payments persistence and staff-only verification. A screenshot alone is never Paid; do not run Test Payment or staff Confirm/Reject tests.
-8. Implement PDF invoice generation from the immutable Orders column T snapshot only, gated by a matching staff-verified PaymentRecord.
-9. Implement secure Drive image URL handling and Messenger media sending. Do not make the client's Drive folder public without explicit client approval. Use an authorized test Page/account for E2E.
-10. Implement Telegram staff notification through an approved sender route. Test only a harmless staff-group notification; payload for handover remains exactly `{"event":"human_handover"}`, one attempt, no customer data, no retry.
-11. Pin compatible ADK/TypeScript versions, establish an approved Node.js 22+ environment, install dependencies, run typecheck/build/unit tests, and then isolated E2E tests. Do not use GitHub Actions or Codespaces without explicit approval.
+1. Link this repository to the existing Development Bot through the ADK Dev Console/CLI. This should generate the local development dependency metadata and exact integration action types; do not create another bot.
+2. Confirm the selected spreadsheet is the intended approved source. The user's existing Production Sheet is the business source of truth, but do not read it from the Development Bot until its selection and explicit read scope are confirmed.
+3. Inspect the exact Google Sheets action input/output types generated for `getValues`. Botpress ADK exposes installed integration actions through its `actions` API, but the current repository has no generated dependency types. Do not guess the integration namespace or function signature.
+4. Bind the `GoogleSheetsReadClient` in `src/adapters/googleSheetsReaders.ts` to the verified action. The adapter itself is implemented and accepts only a read function; it has no write capability.
+5. Run the adapter smoke tests and full-repository typecheck/build in the linked ADK environment. Then execute read-only Products A:M and Delivery Rate A:F checks against the confirmed spreadsheet.
+6. Validate exact SKU, Product Name partial search, Category fallback only after a successful zero-row name result, row mapping, currency, stock, promotion, expiry, and delivery calculations.
+7. Implement Orders A:T append adapter with idempotency in an approved test environment, leaving Order ID, Customer ID, and Telegram/User ID blank for staff. Preserve the immutable snapshot in T.
+8. Implement Payments persistence and staff-only verification. A screenshot alone is never Paid; do not run Test Payment or staff Confirm/Reject tests.
+9. Implement PDF invoice generation from the immutable Orders column T snapshot only, gated by a matching staff-verified PaymentRecord.
+10. Implement secure Drive image URL handling and Messenger media sending. Do not make the client's Drive folder public without explicit client approval. Use an authorized test Page/account for E2E.
+11. Implement Telegram staff notification through an approved sender route. Test only a harmless staff-group notification; payload for handover remains exactly `{"event":"human_handover"}`, one attempt, no customer data, no retry.
 
 ## ADK source linkage
 
@@ -38,7 +38,7 @@ Official references:
 
 ## Cost and production boundaries
 
-- No GitHub Actions, Codespaces, dependency installation, build, tests, Cloudflare deployment, or Botpress publish/deploy have been run.
+- No GitHub Actions, Codespaces, dependency installation, full build, Cloudflare deployment, or Botpress publish/deploy have been run.
 - No Production Sheet read or write.
 - No Messenger or Telegram message.
 - No Telegram Test Payment or staff Confirm/Reject test.
