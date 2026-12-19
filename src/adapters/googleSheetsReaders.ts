@@ -17,6 +17,7 @@ export interface GoogleSheetsReadClient {
   getValues(input: {
     spreadsheetId: string
     range: string
+    majorDimension: 'ROWS'
   }): Promise<unknown>
 }
 
@@ -60,7 +61,7 @@ async function readRange(
 ): Promise<SheetRead<unknown[]>> {
   if (!spreadsheetId.trim()) return { ok: false, reason: 'unavailable' }
   try {
-    const raw = await client.getValues({ spreadsheetId, range })
+    const raw = await client.getValues({ spreadsheetId, range, majorDimension: 'ROWS' })
     const values = normalizeValues(raw)
     if (!values) return { ok: false, reason: 'invalid_response' }
     return { ok: true, rows: values.filter(row => !isBlankRow(row)) }
