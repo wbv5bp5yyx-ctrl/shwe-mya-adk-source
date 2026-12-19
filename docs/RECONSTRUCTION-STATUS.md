@@ -109,3 +109,14 @@
 - Staged a source-only fix on this Draft PR branch: accept API-key query names case-insensitively for `X-Api-Key` / `apiKey` variants, trim surrounding whitespace, compare using the existing constant-time helper, and expose only a boolean `imageAuthConfigured` field on the existing health response. Added six focused helper cases to `scripts/test-worker-image-safety.js`.
 - Isolated source syntax compilation and six helper behavior checks passed. The repository test script and full test suite have not been run. No GitHub Actions were run.
 - The source change is not deployed. No Botpress tool execution, Messenger send, Production publish, Cloudflare deployment, Sheets write, or Telegram message occurred after the single approved 401 attempt. Do not retry the image send without new explicit approval.
+
+
+## Image API-key correction deployed — 2026-12-19
+
+- Uploaded Worker Version 13 from the existing Draft PR branch source and deployed it to production at 100% traffic.
+- Version ID: `6ebcf065-fbbb-48ea-b7ae-0ff9112c1de8`; deployment ID: `7edd7ed8-3fca-4e36-aee6-d0a7722bf25d`.
+- The deployment response confirmed the required existing bindings were retained, including all five `secret_text` bindings by name (values remain redacted), Browser Rendering v2, the existing R2 invoice bucket, Apps Script URL, and Meta App ID.
+- Cloudflare deployment and architecture readback both confirm Version 13 at 100%. No Worker secret values were read or logged.
+- Public `/health` endpoint could not be fetched from the available web/container runtime, so the new `imageAuthConfigured` boolean has not yet been observed from a live HTTP response.
+- No Botpress image tool invocation or Messenger send was performed after deployment. The previous single approved SM-003 attempt remains the only image-send test; it returned 401. No retry occurred.
+- The deployed change now accepts case-insensitive API-key query parameter names, trims surrounding whitespace and uses constant-time comparison. GitHub PR #2 remains Draft and unmerged; the deployed code is from its branch.
