@@ -3,7 +3,7 @@ import fs from 'node:fs';
 
 const source = fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
 const start = source.indexOf('function handleMetaPaymentProof_(payload) {');
-const end = source.indexOf('/**\\n * Receives Meta-verified inbound Messenger activity', start);
+const end = source.indexOf('function handleMetaMessengerActivity_(payload)', start);
 assert.ok(start >= 0 && end > start, 'payment-proof handler boundaries must exist');
 const handler = source.slice(start, end);
 assert.ok(!handler.includes('DriveApp'), 'payment screenshots must not use Drive');
