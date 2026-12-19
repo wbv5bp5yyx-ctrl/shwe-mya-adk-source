@@ -169,4 +169,4 @@ duplicate.orders.raw.push(duplicateOrder);
 duplicate.orders.display.push(duplicateOrder.map(v => v instanceof Date ? v.toISOString() : String(v ?? '')));
 assert.equal(invoke(duplicate).reason, 'record_not_unique');
 
-console.log('Verified invoice endpoint tests passed (8 assertions).');
+console.log('Verified invoice endpoint tests passed (15 assertions).');
