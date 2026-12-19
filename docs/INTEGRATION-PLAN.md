@@ -81,3 +81,27 @@ Only header rows were read for Orders and Payments. Payment records and customer
 - No Botpress publish/deploy, Cloudflare deployment or Codespaces. One GitHub Actions validation workflow was added to the existing PR branch; no deployment workflow was created.
 - The existing production agent remains separate; draft safety rules were updated but not published.
 - PR #2 remains Draft and unmerged.
+
+
+## Follow-up implementation — trusted invoice and private image paths
+
+### Trusted invoice verification (source staged, not deployed)
+
+- `apps-script/Code.gs` now exposes authenticated `get_verified_invoice_data`. It requires an exact unique Order ID + Payment ID, Confirmed order, Paid payment, Verified By/At, valid Orders T snapshot, recomputed totals, and matching Orders G/H/I and Payments amount/currency.
+- `apps-script/Invoice.gs` now calls the Worker using only Order ID + Payment ID. It does not send arbitrary invoice lines, prices, Paid claims, or verification fields.
+- `workers/shwe-mya-invoice/worker.js` now calls Apps Script for trusted invoice data on both `/invoice` and `/send-invoice`. It binds R2 metadata to Payment ID + snapshot timestamp and uses the verified Orders PSID/Last Customer At for Messenger delivery.
+- Worker and Apps Script changes are source-only in this branch. Deploy Apps Script first; only after the user confirms that deployment should the Production Worker be updated. Otherwise invoice generation fails closed.
+
+### Private Drive image attachment path (source staged, not deployed)
+
+- Apps Script `get_product_image_data` reads one exact SKU from Products A:M, follows only a Google Drive URL in column J, checks the file is a supported image and no larger than 4 MB, and returns bytes only to the authenticated Worker. It never changes Drive sharing.
+- Apps Script caches inbound PSID activity for six hours (the CacheService TTL limit) and exposes an authenticated activity lookup.
+- The Meta Worker inspects only inbound messages containing the exact purchase-intent phrase `ဈေးဝယ်ချင်လို့ပါ`; for those messages only, it requests the sender's Meta profile name and captures a PSID only if the profile name is exactly `Thae Ei Sung` or `Thae Ei Sung Acc`. It stores the PSID in Script Properties and refuses to overwrite a different existing PSID.
+- Worker `/send-product-image` fetches the exact SKU image through Apps Script, checks the 24-hour messaging window, enforces the private Apps Script test-recipient PSID allowlist, uploads the image to Meta as a private Messenger attachment, and uses an R2 marker to block duplicate/uncertain sends.
+- This route is not deployed and is not connected to a Botpress HTTP tool yet. It does not publish Drive URLs or make files public. The Worker does not yet relay inbound customer message text to Botpress.
+
+### Source validation workflows
+
+- `.github/workflows/validate-source.yml` is a credential-free workflow for syntax checks, synthetic invoice/image tests, adapter tests and TypeScript typecheck.
+- `.github/workflows/validate-adk.yml` is a manual workflow for temporary Botpress login, ephemeral `adk link --local` to the existing bots, `adk check` and `adk build`. It requires the GitHub Actions secret `BOTPRESS_TOKEN`; it contains no deploy step.
+- Neither new workflow has returned a run yet. The earlier workflow run failed before steps/logs were available. The user must manually start `Validate source and tests` from GitHub Actions first; then add a temporary Botpress token only for the ADK workflow.
