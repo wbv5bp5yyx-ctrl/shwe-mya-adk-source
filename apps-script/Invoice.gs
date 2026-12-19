@@ -1,284 +1,173 @@
 /**
- * Shwe & Mya Auto Invoice integration helper.
- * Add this as a NEW Apps Script file named Invoice.gs.
+ * Shwe & Mya trusted invoice integration.
  *
- * This helper generates the PDF through the existing Cloudflare Worker
- * and stores its R2 object key in Payments. It does not send Messenger yet:
- * the current deployed Worker /invoice endpoint only generates and stores PDFs.
+ * The Apps Script callback is the trusted boundary: the Cloudflare Worker
+ * accepts only Order ID + Payment ID, then independently asks Apps Script to
+ * re-read Orders!T and the matching staff-verified Payments row.
+ *
+ * Configure Script Property:
+ *   INVOICE_WORKER_URL = https://shwe-mya-invoice.tz94s44kjv.workers.dev
+ * Keep APPS_SCRIPT_WEBHOOK_SECRET in Script Properties. Never hard-code it.
  */
 
-const INVOICE_WORKER_URL_ = 'https://shwe-mya-invoice-test.tz94s44kjv.workers.dev';
+function invoiceWorkerConfig_() {
+  const props = PropertiesService.getScriptProperties();
+  const baseUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim().replace(/\/+$/, '');
+  const apiSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
+  if (!/^https:\/\/shwe-mya-invoice\.tz94s44kjv\.workers\.dev$/.test(baseUrl)) {
+    throw new Error('INVOICE_WORKER_URL is missing or is not the approved Production Worker URL.');
+  }
+  if (!apiSecret) throw new Error('APPS_SCRIPT_WEBHOOK_SECRET is missing from Script Properties.');
+  return { baseUrl: baseUrl, apiSecret: apiSecret };
+}
 
+function invoicePostWorker_(path, body) {
+  const config = invoiceWorkerConfig_();
+  const response = UrlFetchApp.fetch(config.baseUrl + path, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'X-API-Key': config.apiSecret },
+    payload: JSON.stringify(body),
+    muteHttpExceptions: true
+  });
+  const status = response.getResponseCode();
+  const raw = response.getContentText();
+  let result;
+  try { result = JSON.parse(raw); }
+  catch (_) { throw new Error('Invoice Worker returned invalid JSON. HTTP ' + status); }
+  if (status < 200 || status >= 300) {
+    throw new Error('Invoice Worker request failed. HTTP ' + status + ': ' +
+      String(result.detail || result.error || result.reason || raw).substring(0, 700));
+  }
+  return result;
+}
+
+/**
+ * Called only after the staff callback has set Payments to Paid and Orders to
+ * Confirmed. The Worker independently validates Orders!T and Payments.
+ */
 function createInvoiceAfterPayment_(
   ss, paymentSheet, paymentRowNumber, paymentRow, paymentCol,
   orderSheet, orderRowNumber, orderCol, staffIdentity
 ) {
-  const statusCol = paymentCol['Invoice Status'];
-  const keyCol = paymentCol['Invoice File Key'];
-  const sentAtCol = paymentCol['Invoice Sent At'];
-  const errorCol = paymentCol['Invoice Error'];
+  ['Payment ID', 'Order ID', 'Invoice Status', 'Invoice File Key',
+    'Invoice Sent At', 'Invoice Error'].forEach(function (name) {
+    if (paymentCol[name] === undefined) throw new Error('Payments missing header: ' + name);
+  });
 
-  ['Invoice Status', 'Invoice File Key', 'Invoice Sent At', 'Invoice Error']
-    .forEach(function (name) {
-      if (paymentCol[name] === undefined) {
-        throw new Error('Payments missing header: ' + name);
+  const rowRange = paymentSheet.getRange(paymentRowNumber, 1, 1, paymentSheet.getLastColumn());
+  const row = rowRange.getValues()[0];
+  const display = rowRange.getDisplayValues()[0];
+  const paymentId = String(display[paymentCol['Payment ID']] || '').trim();
+  const orderId = String(display[paymentCol['Order ID']] || '').trim();
+  const currentStatus = String(display[paymentCol['Invoice Status']] || '').trim().toUpperCase();
+  const existingKey = String(display[paymentCol['Invoice File Key']] || '').trim();
+
+  if (!paymentId || !orderId) throw new Error('Payment ID and staff-assigned Order ID are required.');
+  if (existingKey) {
+    if (['GENERATED - PENDING MESSENGER', 'SENT', 'DELIVERY UNCERTAIN'].includes(currentStatus)) {
+      if (currentStatus === 'DELIVERY UNCERTAIN') {
+        return { success: false, status: 'staff_check', orderId: orderId, key: existingKey };
       }
-    });
-
-  // Re-read the row after the payment callback updates Paid / Verified fields.
-  const currentPaymentRow = paymentSheet
-    .getRange(paymentRowNumber, 1, 1, paymentSheet.getLastColumn())
-    .getValues()[0];
-  const currentPaymentDisplay = paymentSheet
-    .getRange(paymentRowNumber, 1, 1, paymentSheet.getLastColumn())
-    .getDisplayValues()[0];
-  const existingStatus = String(currentPaymentRow[statusCol] || '').trim().toUpperCase();
-  const existingKey = String(currentPaymentRow[keyCol] || '').trim();
-
-  // Never start a second generation for an invoice already generated or in progress.
-  if (
-    existingKey ||
-    ['GENERATING', 'GENERATED', 'GENERATED - PENDING MESSENGER',
-      'SENT', 'DELIVERED'].indexOf(existingStatus) !== -1
-  ) {
-    Logger.log('Invoice skipped because it already exists or is in progress: ' +
-      paymentRow[paymentCol['Order ID']]);
-    return;
-  }
-
-  const orderHeaders = orderSheet
-    .getRange(1, 1, 1, orderSheet.getLastColumn())
-    .getDisplayValues()[0];
-  const orderValues = orderSheet
-    .getRange(orderRowNumber, 1, 1, orderSheet.getLastColumn())
-    .getValues()[0];
-  const orderDisplay = orderSheet
-    .getRange(orderRowNumber, 1, 1, orderSheet.getLastColumn())
-    .getDisplayValues()[0];
-
-  const orderMap = {};
-  orderHeaders.forEach(function (h, i) {
-    orderMap[String(h).trim()] = i;
-  });
-
-  const requiredOrderHeaders = [
-    'Order ID', 'Customer Name', 'Products', 'Quantity',
-    'Subtotal', 'Delivery Fee', 'Total', 'Address'
-  ];
-  requiredOrderHeaders.forEach(function (h) {
-    if (orderMap[h] === undefined) throw new Error('Orders missing header: ' + h);
-  });
-
-  const paymentCurrency = String(
-    currentPaymentDisplay[paymentCol['Currency']] || ''
-  ).trim();
-
-  const currency = normalizeInvoiceCurrency_(paymentCurrency);
-  if (!currency) throw new Error('Payment Currency must be Ks or ¥.');
-
-  const productsText = String(orderDisplay[orderMap['Products']] || '').trim();
-  const quantitiesText = String(orderDisplay[orderMap['Quantity']] || '').trim();
-  const productNames = productsText.split(',').map(function (x) { return x.trim(); });
-  const quantities = quantitiesText.split(',').map(function (x) {
-    return Number(String(x).replace(/,/g, '').trim());
-  });
-
-  if (!productsText || !quantitiesText || productNames.length !== quantities.length) {
-    throw new Error('Products and Quantity must be comma-separated lists with matching item counts.');
-  }
-  if (productNames.some(function (x) { return !x; })) {
-    throw new Error('Products contains an empty product name.');
-  }
-  if (quantities.some(function (x) { return !Number.isSafeInteger(x) || x < 1; })) {
-    throw new Error('Every Quantity must be a positive whole number.');
-  }
-
-  const catalog = findInvoiceProductCatalog_(ss);
-  const items = productNames.map(function (name, index) {
-    const product = catalog[normalizeInvoiceText_(name)];
-    if (!product) throw new Error('Product not found in Product Catalog: ' + name);
-    if (normalizeInvoiceCurrency_(product.currency) !== currency) {
-      throw new Error('Currency mismatch for product: ' + name);
+      return { success: true, alreadyExists: true, key: existingKey,
+        invoiceNumber: 'INV-' + orderId, orderId: orderId, paymentId: paymentId };
     }
-    return {
-      name: product.name,
-      quantity: quantities[index],
-      unitPrice: product.retailPrice
-    };
-  });
-
-  const calculatedSubtotal = items.reduce(function (sum, item) {
-    return sum + item.quantity * item.unitPrice;
-  }, 0);
-  const recordedSubtotal = parseInvoiceAmount_(orderDisplay[orderMap['Subtotal']]);
-  if (calculatedSubtotal !== recordedSubtotal) {
-    throw new Error(
-      'Product Catalog total (' + calculatedSubtotal +
-      ') does not match the order Subtotal (' + recordedSubtotal +
-      '). Invoice stopped to prevent an incorrect bill.'
-    );
+    throw new Error('An invoice file already exists with an unresolved status. Manual review is required; automatic retry is blocked.');
+  }
+  if (currentStatus && currentStatus !== 'ERROR') {
+    throw new Error('Invoice generation is already in progress or has an unresolved status: ' + currentStatus);
+  }
+  if (currentStatus === 'ERROR') {
+    throw new Error('A previous invoice generation failed. Manual review is required before retry.');
   }
 
-  const deliveryFeeText = String(orderDisplay[orderMap['Delivery Fee']] || '').trim();
-  if (!deliveryFeeText) throw new Error('Orders Delivery Fee is blank. Enter 0 explicitly if delivery is free.');
-  const deliveryFee = parseInvoiceAmount_(deliveryFeeText);
-  const customerName = String(orderDisplay[orderMap['Customer Name']] || '').trim();
-  const address = String(orderDisplay[orderMap['Address']] || '').trim();
-  if (!customerName || !address) throw new Error('Customer Name and Address are required for the invoice.');
-  const recordedTotal = parseInvoiceAmount_(orderDisplay[orderMap['Total']]);
-  if (recordedTotal !== calculatedSubtotal + deliveryFee) {
-    throw new Error('Orders Total does not equal Subtotal + Delivery Fee. Invoice stopped.');
-  }
-  const paymentAmount = parseInvoiceAmount_(currentPaymentDisplay[paymentCol['Amount']]);
-  if (paymentAmount !== recordedTotal) {
-    throw new Error('Payment Amount does not match Orders Total. Invoice stopped.');
-  }
-  const phone = orderMap['Phone Number'] === undefined
-    ? ''
-    : String(orderDisplay[orderMap['Phone Number']] || '').trim();
-
-  const createdAtIndex = orderMap['Created At'];
-  const createdAtValue = createdAtIndex === undefined
-    ? new Date()
-    : orderValues[createdAtIndex];
-  const createdAt = createdAtValue instanceof Date
-    ? Utilities.formatDate(createdAtValue, 'Asia/Yangon', 'yyyy-MM-dd HH:mm')
-    : String(createdAtValue || '');
-
-  const orderId = String(orderDisplay[orderMap['Order ID']] || '').trim();
-  const invoiceNumber = 'INV-' + orderId;
-
-  const payload = {
-    invoiceNumber: invoiceNumber,
-    orderId: orderId,
-    paymentStatus: 'PAID',
-    verifiedBy: String(currentPaymentDisplay[paymentCol['Verified By']] || staffIdentity || '').trim(),
-    verifiedAt: (currentPaymentRow[paymentCol['Verified At']] instanceof Date)
-      ? currentPaymentRow[paymentCol['Verified At']].toISOString()
-      : String(currentPaymentRow[paymentCol['Verified At']] || new Date().toISOString()),
-    customerName: customerName,
-    phone: phone,
-    address: address,
-    currency: currency,
-    createdAt: createdAt,
-    deliveryFee: deliveryFee,
-    items: items
-  };
-
-  const props = PropertiesService.getScriptProperties();
-  const apiSecret = props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET');
-  if (!apiSecret) {
-    throw new Error('Script Property APPS_SCRIPT_WEBHOOK_SECRET is missing.');
-  }
-
-  paymentSheet.getRange(paymentRowNumber, statusCol + 1).setValue('Generating');
-  paymentSheet.getRange(paymentRowNumber, errorCol + 1).clearContent();
+  paymentSheet.getRange(paymentRowNumber, paymentCol['Invoice Status'] + 1).setValue('Generating');
+  paymentSheet.getRange(paymentRowNumber, paymentCol['Invoice Error'] + 1).clearContent();
   SpreadsheetApp.flush();
 
   try {
-    const response = UrlFetchApp.fetch(INVOICE_WORKER_URL_ + '/invoice', {
-      method: 'post',
-      contentType: 'application/json',
-      headers: { 'X-API-Key': apiSecret },
-      payload: JSON.stringify(payload),
-      muteHttpExceptions: true
-    });
-
-    const httpCode = response.getResponseCode();
-    const responseText = response.getContentText();
-    let result;
-    try {
-      result = JSON.parse(responseText);
-    } catch (parseError) {
-      throw new Error('Worker returned invalid JSON. HTTP ' + httpCode);
+    const result = invoicePostWorker_('/invoice', { orderId: orderId, paymentId: paymentId });
+    if (!result.success || !result.key || result.orderId !== orderId ||
+        result.invoiceNumber !== 'INV-' + orderId) {
+      throw new Error('Worker did not confirm a trusted invoice PDF for this order.');
     }
-
-    if (httpCode < 200 || httpCode >= 300 || !result.success || !result.key) {
-      throw new Error(
-        'Worker invoice request failed. HTTP ' + httpCode + ': ' +
-        String(result.detail || result.error || responseText).substring(0, 700)
-      );
-    }
-
-    paymentSheet.getRange(paymentRowNumber, statusCol + 1)
+    paymentSheet.getRange(paymentRowNumber, paymentCol['Invoice Status'] + 1)
       .setValue('Generated - Pending Messenger');
-    paymentSheet.getRange(paymentRowNumber, keyCol + 1).setValue(result.key);
-    paymentSheet.getRange(paymentRowNumber, sentAtCol + 1).clearContent();
-    paymentSheet.getRange(paymentRowNumber, errorCol + 1).clearContent();
+    paymentSheet.getRange(paymentRowNumber, paymentCol['Invoice File Key'] + 1)
+      .setValue(result.key);
+    paymentSheet.getRange(paymentRowNumber, paymentCol['Invoice Sent At'] + 1).clearContent();
+    paymentSheet.getRange(paymentRowNumber, paymentCol['Invoice Error'] + 1).clearContent();
     SpreadsheetApp.flush();
-
-    Logger.log('Invoice PDF generated and stored in R2: ' + result.key);
     return result;
   } catch (error) {
-    paymentSheet.getRange(paymentRowNumber, statusCol + 1).setValue('Error');
-    paymentSheet.getRange(paymentRowNumber, errorCol + 1)
+    paymentSheet.getRange(paymentRowNumber, paymentCol['Invoice Status'] + 1).setValue('Error');
+    paymentSheet.getRange(paymentRowNumber, paymentCol['Invoice Error'] + 1)
       .setValue(String(error.message || error).substring(0, 1000));
     SpreadsheetApp.flush();
-    Logger.log('Invoice generation failed: ' + error.message);
     throw error;
   }
 }
 
-function findInvoiceProductCatalog_(ss) {
-  const sheets = ss.getSheets();
-  for (let s = 0; s < sheets.length; s++) {
-    const sheet = sheets[s];
-    const lastCol = sheet.getLastColumn();
-    if (lastCol < 1 || sheet.getLastRow() < 2) continue;
+/**
+ * The caller supplies only the assigned Order ID and Payment row context.
+ * The Worker re-verifies the same snapshot/payment before it sends anything.
+ */
+function sendInvoiceToMessenger_(
+  paymentSheet, paymentRowNumber, orderSheet, orderRowNumber, invoiceNumber, orderId
+) {
+  const paymentHeaders = paymentSheet.getRange(1, 1, 1, paymentSheet.getLastColumn())
+    .getDisplayValues()[0].map(function (value) { return String(value || '').trim(); });
+  const col = {};
+  paymentHeaders.forEach(function (name, index) { col[name] = index; });
+  ['Payment ID', 'Order ID', 'Invoice Status', 'Invoice Sent At',
+    'Meta Message ID', 'Invoice Error'].forEach(function (name) {
+    if (col[name] === undefined) throw new Error('Payments missing header: ' + name);
+  });
 
-    const headers = sheet.getRange(1, 1, 1, lastCol)
-      .getDisplayValues()[0].map(function (h) { return String(h).trim(); });
+  const rowRange = paymentSheet.getRange(paymentRowNumber, 1, 1, paymentSheet.getLastColumn());
+  const row = rowRange.getDisplayValues()[0];
+  const paymentId = String(row[col['Payment ID']] || '').trim();
+  const rowOrderId = String(row[col['Order ID']] || '').trim();
+  const currentStatus = String(row[col['Invoice Status']] || '').trim().toUpperCase();
 
-    const nameIndex = headers.indexOf('ပစ္စည်းအမည်');
-    const retailIndex = headers.indexOf('လက်လီဈေး');
-    const currencyIndex = headers.indexOf('Currency');
+  if (!paymentId || !orderId || rowOrderId !== orderId ||
+      invoiceNumber !== 'INV-' + orderId) {
+    throw new Error('Invoice, payment and order identifiers do not match.');
+  }
+  if (currentStatus === 'SENT' || String(row[col['Invoice Sent At']] || '').trim()) {
+    return { success: true, alreadySent: true, orderId: orderId };
+  }
+  if (currentStatus === 'DELIVERY UNCERTAIN') {
+    throw new Error('Previous Messenger delivery outcome is uncertain. Automatic retry is blocked.');
+  }
 
-    if (nameIndex === -1 || retailIndex === -1 || currencyIndex === -1) continue;
+  paymentSheet.getRange(paymentRowNumber, col['Invoice Status'] + 1).setValue('Sending');
+  paymentSheet.getRange(paymentRowNumber, col['Invoice Error'] + 1).clearContent();
+  SpreadsheetApp.flush();
 
-    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, lastCol)
-      .getDisplayValues();
-    const catalog = {};
-
-    rows.forEach(function (row) {
-      const name = String(row[nameIndex] || '').trim();
-      if (!name) return;
-      const price = parseInvoiceAmount_(row[retailIndex]);
-      const currency = String(row[currencyIndex] || '').trim();
-      if (!Number.isSafeInteger(price) || price < 0 || !currency) {
-        throw new Error('Invalid retail price or currency in Product Catalog: ' + name);
-      }
-      const key = normalizeInvoiceText_(name);
-      if (catalog[key]) throw new Error('Duplicate product name in Product Catalog: ' + name);
-      catalog[key] = { name: name, retailPrice: price, currency: currency };
+  try {
+    const result = invoicePostWorker_('/send-invoice', {
+      orderId: orderId,
+      paymentId: paymentId
     });
-
-    return catalog;
+    if (!result.success || (result.status !== 'sent' && result.status !== 'already_sent')) {
+      throw new Error('Worker did not confirm Messenger invoice delivery.');
+    }
+    paymentSheet.getRange(paymentRowNumber, col['Invoice Status'] + 1).setValue('Sent');
+    paymentSheet.getRange(paymentRowNumber, col['Invoice Sent At'] + 1).setValue(new Date());
+    if (result.metaMessageId && col['Meta Message ID'] !== undefined) {
+      paymentSheet.getRange(paymentRowNumber, col['Meta Message ID'] + 1).setValue(result.metaMessageId);
+    }
+    paymentSheet.getRange(paymentRowNumber, col['Invoice Error'] + 1).clearContent();
+    SpreadsheetApp.flush();
+    return result;
+  } catch (error) {
+    const message = String(error.message || error).substring(0, 1000);
+    const uncertain = /uncertain|unresolved|retry blocked|outcome/i.test(message);
+    paymentSheet.getRange(paymentRowNumber, col['Invoice Status'] + 1)
+      .setValue(uncertain ? 'Delivery Uncertain' : 'Error');
+    paymentSheet.getRange(paymentRowNumber, col['Invoice Error'] + 1).setValue(message);
+    SpreadsheetApp.flush();
+    throw error;
   }
-  throw new Error(
-    'Could not find Product Catalog headers: ပစ္စည်းအမည်, လက်လီဈေး, Currency.'
-  );
-}
-
-function normalizeInvoiceText_(value) {
-  return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function normalizeInvoiceCurrency_(value) {
-  const text = String(value || '').trim().toLowerCase();
-  if (text === 'ks' || text === 'mmk' || text === 'ကျပ်') return 'Ks';
-  if (text === '¥' || text === 'jpy' || text === 'yen' || text === 'ယန်း') return '¥';
-  return '';
-}
-
-function parseInvoiceAmount_(value) {
-  const cleaned = String(value == null ? '' : value)
-    .replace(/,/g, '')
-    .replace(/ks|mmk|¥|ကျပ်|ယန်း/gi, '')
-    .trim();
-  if (!cleaned) throw new Error('Amount is blank. Enter 0 explicitly when the amount is zero.');
-  const number = Number(cleaned);
-  if (!Number.isSafeInteger(number)) {
-    throw new Error('Invalid whole-number amount: ' + value);
-  }
-  return number;
 }
