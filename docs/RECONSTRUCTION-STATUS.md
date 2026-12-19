@@ -98,3 +98,14 @@
 - No Telegram Test Payment or staff Confirm/Reject test.
 - No Botpress publish/deploy, Cloudflare deployment or Codespaces. One GitHub Actions validation workflow was added to the existing PR branch; no deployment workflow was created.
 - PR #2 remains Draft and unmerged.
+
+
+## Image API-key diagnosis — 2026-12-19 (supersedes earlier image-key status)
+
+- The existing Botpress HTTP tool `send_product_image_test_recipient_only` is configured with `authType: apiKey`; readiness is `ready: true`, and the readiness check did not execute the tool.
+- Its saved description specifies API-key authentication through the `X-Api-Key` query parameter. Cloudflare request telemetry for the single approved SM-003 attempt shows a POST to `/send-product-image` returning HTTP 401 from active Worker Version 11. The request contained no `X-API-Key` header. Query strings are redacted in Worker observability, so the query parameter name and value cannot be inspected without weakening secret redaction.
+- Cloudflare settings confirm a `BOTPRESS_IMAGE_API_KEY` `secret_text` binding exists; the secret value is write-only and is not returned by the API. Do not infer a missing secret from the redacted readback.
+- The prior 401 therefore does not prove that the two key values differ. Remaining possibilities include query-parameter name/casing normalization, whitespace around the configured value, or a runtime secret binding issue. No secret value was logged or retrieved.
+- Staged a source-only fix on this Draft PR branch: accept API-key query names case-insensitively for `X-Api-Key` / `apiKey` variants, trim surrounding whitespace, compare using the existing constant-time helper, and expose only a boolean `imageAuthConfigured` field on the existing health response. Added six focused helper cases to `scripts/test-worker-image-safety.js`.
+- Isolated source syntax compilation and six helper behavior checks passed. The repository test script and full test suite have not been run. No GitHub Actions were run.
+- The source change is not deployed. No Botpress tool execution, Messenger send, Production publish, Cloudflare deployment, Sheets write, or Telegram message occurred after the single approved 401 attempt. Do not retry the image send without new explicit approval.
