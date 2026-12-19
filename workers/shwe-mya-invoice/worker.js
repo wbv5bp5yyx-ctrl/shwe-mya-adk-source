@@ -201,11 +201,12 @@ async function sendProductImageToMessenger(env, requestData) {
   if (!validId(sku) || !/^\d{5,30}$/.test(psid)) {
     return { status:400, body:{error:'Valid SKU and Messenger PSID are required.'} };
   }
-  if (!env.TEST_RECIPIENT_PSID) {
-    return { status:503, body:{error:'TEST_RECIPIENT_PSID allowlist is not configured.'} };
+  const recipient = await callAppsScriptEvent(env, {event:'get_test_recipient_psid'});
+  if (!recipient.ok || !recipient.data.psid) {
+    return { status:403, body:{error:'The approved Messenger test recipient has not been verified yet.',reason:recipient.reason || recipient.data?.reason || null} };
   }
-  if (psid !== String(env.TEST_RECIPIENT_PSID).trim()) {
-    return { status:403, body:{error:'This test route is restricted to the approved Messenger test recipient.'} };
+  if (psid !== String(recipient.data.psid).trim()) {
+    return { status:403, body:{error:'This test route is restricted to the verified Messenger test recipient.'} };
   }
 
   const activity = await callAppsScriptEvent(env, {event:'get_messenger_activity', psid:psid});
