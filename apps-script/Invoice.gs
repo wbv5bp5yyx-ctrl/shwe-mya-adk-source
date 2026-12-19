@@ -5,31 +5,22 @@
  * accepts only Order ID + Payment ID, then independently asks Apps Script to
  * re-read Orders!T and the matching staff-verified Payments row.
  *
- * Configure Script Properties separately in each deployment:
- *   Production: INVOICE_ENV=PRODUCTION
- *               INVOICE_WORKER_URL=https://shwe-mya-invoice.tz94s44kjv.workers.dev
- *   Test:       INVOICE_ENV=TEST
- *               INVOICE_WORKER_URL=https://shwe-mya-invoice-test.tz94s44kjv.workers.dev
- * Keep APPS_SCRIPT_WEBHOOK_SECRET environment-specific and never hard-code it.
+ * Configure the Production Apps Script project's Script Properties:
+ *   INVOICE_WORKER_URL=https://shwe-mya-invoice.tz94s44kjv.workers.dev
+ *   APPS_SCRIPT_WEBHOOK_SECRET=<store the matching secret in Script Properties>
+ * Never hard-code secrets or point this production file at a test Worker.
  */
 
 function invoiceWorkerConfig_() {
   const props = PropertiesService.getScriptProperties();
-  const environment = String(props.getProperty('INVOICE_ENV') || 'PRODUCTION').trim().toUpperCase();
   const baseUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim().replace(/\/+$/, '');
   const apiSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
-  const approvedUrls = {
-    PRODUCTION: 'https://shwe-mya-invoice.tz94s44kjv.workers.dev',
-    TEST: 'https://shwe-mya-invoice-test.tz94s44kjv.workers.dev'
-  };
-  if (!Object.prototype.hasOwnProperty.call(approvedUrls, environment)) {
-    throw new Error('INVOICE_ENV must be PRODUCTION or TEST.');
-  }
-  if (!baseUrl || baseUrl !== approvedUrls[environment]) {
-    throw new Error('INVOICE_WORKER_URL does not match the approved Worker for ' + environment + '.');
+  const approvedUrl = 'https://shwe-mya-invoice.tz94s44kjv.workers.dev';
+  if (baseUrl !== approvedUrl) {
+    throw new Error('INVOICE_WORKER_URL must be the approved Production Worker URL.');
   }
   if (!apiSecret) throw new Error('APPS_SCRIPT_WEBHOOK_SECRET is missing from Script Properties.');
-  return { baseUrl: baseUrl, apiSecret: apiSecret, environment: environment };
+  return { baseUrl: baseUrl, apiSecret: apiSecret };
 }
 
 function invoicePostWorker_(path, body) {
