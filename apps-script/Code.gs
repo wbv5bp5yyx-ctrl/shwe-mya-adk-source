@@ -1790,7 +1790,10 @@ function inspectBackendConfiguration() {
     handoverSecretConfigured: !!props.getProperty('HANDOVER_WEBHOOK_SECRET'),
     staffBotTokenConfigured: !!props.getProperty('STAFF_BOT_TOKEN'),
     staffChatIdConfigured: !!props.getProperty('CHAT_ID'),
-    telegramWebhookSecretConfigured: !!props.getProperty('TELEGRAM_WEBHOOK_SECRET')
+    telegramWebhookSecretConfigured: !!props.getProperty('TELEGRAM_WEBHOOK_SECRET'),
+    staffNotificationTriggerCount: ScriptApp.getProjectTriggers().filter(function (trigger) {
+      return trigger.getHandlerFunction() === 'processStaffNotifications';
+    }).length
   };
   Logger.log(JSON.stringify(result, null, 2));
   return result;
