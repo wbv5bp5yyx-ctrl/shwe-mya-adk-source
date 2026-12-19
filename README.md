@@ -20,7 +20,7 @@ This repository contains a source reconstruction and implementation adapters for
 - Selected spreadsheet identity matched the approved Product Catalog spreadsheet.
 - Products Product Name partial search and exact SKU lookup succeeded.
 - Exact `findRows` lookup for SKU `SM-064` returned one match at row 66.
-- Category fallback after a completed zero-match Product Name search returned category candidates for the test keyword. A prior Preview response rendered raw JSON; the Development Preview playbook has since been corrected to require plain Burmese text, but this formatting fix has not yet been re-tested.
+- Category fallback after a completed zero-match Product Name search returned 8 candidates for `ငါးခြောက်`. The corrected Development Preview response was re-tested and displayed a readable Burmese numbered list, with an explicit staff-confirmation caveat because expiry data was blank.
 - The test product row had blank Promotion H, Weight K and Expire Date M. The playbook now blocks unverified price/expiry availability claims and routes the production customer workflow to staff.
 - Delivery Rate contains an active Japan-to-Yangon route at ¥800/kg. The delivery domain no longer treats this confirmed route as a demo-only rate.
 - Orders A:T header mapping and Payments A:Q header mapping were read. No Orders or Payments transaction rows were read.
