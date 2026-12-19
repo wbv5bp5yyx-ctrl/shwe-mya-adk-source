@@ -10,4 +10,4 @@ assert.doesNotMatch(source, /requestData\s*&&\s*requestData\.psid/);
 assert.match(source, /event:'get_product_image_data', sku:sku/);
 assert.match(source, /product-image-delivery\//);
 new Function(source.replace('export default {', 'return {'));
-console.log('Worker image endpoint safety checks passed (6 assertions).');
+console.log('Worker image endpoint safety checks passed (7 assertions).');
