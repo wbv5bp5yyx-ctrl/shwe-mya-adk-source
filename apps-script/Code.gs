@@ -1,0 +1,1412 @@
+function checkSheetStructure() {
+const ss = SpreadsheetApp.getActiveSpreadsheet();
+const requiredSheets = ['Orders', 'Payments'];
+
+requiredSheets.forEach(name => {
+const sheet = ss.getSheetByName(name);
+
+if (!sheet) {
+  Logger.log('MISSING SHEET: ' + name);
+  return;
+}
+
+const headers = sheet
+  .getRange(1, 1, 1, sheet.getLastColumn())
+  .getDisplayValues()[0];
+
+Logger.log(name + ' headers: ' + JSON.stringify(headers));
+});
+}
+
+function checkTelegramWebhook() {
+  const token = PropertiesService.getScriptProperties().getProperty('STAFF_BOT_TOKEN');
+  if (!token) throw new Error('STAFF_BOT_TOKEN is missing.');
+
+  const response = UrlFetchApp.fetch(
+    'https://api.telegram.org/bot' + token + '/getWebhookInfo',
+    { muteHttpExceptions: true }
+  );
+
+  const data = JSON.parse(response.getContentText());
+  if (!data.ok) {
+    throw new Error('Telegram API error: ' + (data.description || 'Unknown error'));
+  }
+
+  Logger.log('Webhook configured: ' + Boolean(data.result.url));
+  Logger.log('Pending updates: ' + data.result.pending_update_count);
+}
+
+function findStaffGroupChatId() {
+const token = PropertiesService.getScriptProperties()
+.getProperty('STAFF_BOT_TOKEN');
+
+if (!token) {
+throw new Error('STAFF_BOT_TOKEN is missing.');
+}
+
+const response = UrlFetchApp.fetch(
+'https://api.telegram.org/bot' + token + '/getUpdates',
+{ method: 'get', muteHttpExceptions: true }
+);
+
+const data = JSON.parse(response.getContentText());
+
+if (!data.ok) {
+throw new Error(
+'Telegram error: ' + (data.description || 'Unknown error')
+);
+}
+
+const groups = {};
+
+data.result.forEach(update => {
+const msg = update.message || update.channel_post;
+if (!msg || !msg.chat) return;
+
+const chat = msg.chat;
+
+if (chat.type === 'group' || chat.type === 'supergroup') {
+  groups[String(chat.id)] = {
+    id: String(chat.id),
+    type: chat.type,
+    title: chat.title || ''
+  };
+}
+});
+
+const found = Object.values(groups);
+
+if (found.length === 0) {
+Logger.log('No staff group found. Check bot membership and group command.');
+return;
+}
+
+found.forEach(group => {
+Logger.log('STAFF GROUP: ' + JSON.stringify(group));
+});
+}
+
+function sendStaffTelegram_(message, inlineKeyboard) {
+const props = PropertiesService.getScriptProperties();
+const token = props.getProperty('STAFF_BOT_TOKEN');
+const chatId = props.getProperty('CHAT_ID');
+
+if (!token || !chatId) {
+throw new Error('STAFF_BOT_TOKEN or CHAT_ID is missing.');
+}
+
+const payload = {
+chat_id: chatId,
+text: String(message).substring(0, 4000)
+};
+
+if (inlineKeyboard) {
+payload.reply_markup = {
+inline_keyboard: inlineKeyboard
+};
+}
+
+const response = UrlFetchApp.fetch(
+'https://api.telegram.org/bot' + token + '/sendMessage',
+{
+method: 'post',
+contentType: 'application/json',
+payload: JSON.stringify(payload),
+muteHttpExceptions: true
+}
+);
+
+const result = JSON.parse(response.getContentText());
+
+if (!result.ok) {
+throw new Error('Telegram send failed: ' + result.description);
+}
+
+return result.result;
+}
+
+function processStaffNotifications() {
+const lock = LockService.getScriptLock();
+
+if (!lock.tryLock(10000)) return;
+
+try {
+const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+const configs = [
+  {
+    name: 'Orders',
+    required: [
+      'Order ID', 'Customer Name', 'Products', 'Total'
+    ],
+    fields: [
+      'Order ID', 'Customer ID', 'Customer Name',
+      'Telegram/User ID', 'Products', 'Quantity',
+      'Subtotal', 'Delivery Fee', 'Total',
+      'Address', 'Order Status'
+    ]
+  },
+  {
+    name: 'Payments',
+    required: [
+      'Payment ID', 'Order ID', 'Amount',
+      'Payment Status'
+    ],
+    fields: [
+      'Payment ID', 'Order ID', 'Amount', 'Currency',
+      'Payment Method', 'Proof Reference', 'Payment Status'
+    ]
+  }
+];
+
+configs.forEach(config => {
+  const sheet = ss.getSheetByName(config.name);
+
+  if (!sheet) {
+    throw new Error('Missing sheet: ' + config.name);
+  }
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+
+  if (lastRow < 2) return;
+
+  const headers = sheet
+    .getRange(1, 1, 1, lastCol)
+    .getDisplayValues()[0];
+
+  const col = {};
+
+  headers.forEach((h, i) => {
+    col[String(h).trim()] = i;
+  });
+
+  config.fields.concat(config.required).forEach(h => {
+    if (col[h] === undefined) {
+      throw new Error(
+        config.name + ': Missing header ' + h
+      );
+    }
+  });
+
+  if (
+    col['Notification Sent'] === undefined ||
+    col['Notified At'] === undefined
+  ) {
+    throw new Error(
+      config.name + ': Tracking columns missing.'
+    );
+  }
+
+  const sentCol = col['Notification Sent'];
+  const notifiedCol = col['Notified At'];
+
+  const rows = sheet
+    .getRange(2, 1, lastRow - 1, lastCol)
+    .getDisplayValues();
+
+  rows.forEach((row, index) => {
+    const rowNumber = index + 2;
+
+    if (
+      String(row[sentCol] || '').trim().toUpperCase() === 'YES'
+    ) {
+      return;
+    }
+
+    const complete = config.required.every(h =>
+      String(row[col[h]] || '').trim() !== ''
+    );
+
+    if (!complete) return;
+
+    if (config.name === 'Payments') {
+      const status = String(
+        row[col['Payment Status']] || ''
+      ).trim().toUpperCase();
+
+      if (
+        !['PENDING', 'PENDING VERIFICATION',
+          'AWAITING VERIFICATION'].includes(status)
+      ) {
+        return;
+      }
+    }
+
+    const lines = config.fields.map(h => {
+      const value = row[col[h]];
+      return h + ': ' + (String(value || '').trim() || '-');
+    });
+
+    const message =
+      (config.name === 'Orders'
+        ? '🛍 NEW ORDER'
+        : '💳 PAYMENT REVIEW REQUIRED') +
+      '\n\n' + lines.join('\n');
+
+    let keyboard = null;
+
+    if (config.name === 'Payments') {
+      const paymentId = String(
+        row[col['Payment ID']]
+      ).trim();
+
+      const confirmData = 'pay:C:' + paymentId;
+      const rejectData = 'pay:R:' + paymentId;
+
+      if (
+        Utilities.newBlob(confirmData).getBytes().length > 64 ||
+        Utilities.newBlob(rejectData).getBytes().length > 64
+      ) {
+        throw new Error(
+          'Payment ID is too long for Telegram buttons: ' +
+          paymentId
+        );
+      }
+
+      keyboard = [
+        [
+          {
+            text: '✅ CONFIRM',
+            callback_data: confirmData
+          },
+          {
+            text: '❌ REJECT',
+            callback_data: rejectData
+          }
+        ]
+      ];
+    }
+
+    sendStaffTelegram_(message, keyboard);
+
+    sheet.getRange(rowNumber, sentCol + 1).setValue('YES');
+    sheet.getRange(rowNumber, notifiedCol + 1).setValue(new Date());
+  });
+});
+} finally {
+lock.releaseLock();
+}
+}
+function checkNotificationSetup() {
+const props = PropertiesService.getScriptProperties();
+const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+Logger.log('STAFF_BOT_TOKEN configured: ' +
+Boolean(props.getProperty('STAFF_BOT_TOKEN')));
+Logger.log('CHAT_ID configured: ' +
+Boolean(props.getProperty('CHAT_ID')));
+
+['Orders', 'Payments'].forEach(name => {
+const sheet = ss.getSheetByName(name);
+
+if (!sheet) {
+  Logger.log(name + ': MISSING');
+  return;
+}
+
+Logger.log(name + ' data rows: ' +
+  Math.max(0, sheet.getLastRow() - 1));
+
+Logger.log(name + ' tracking columns: ' +
+  ['Notification Sent', 'Notified At'].every(h =>
+    sheet.getRange(1, 1, 1, sheet.getLastColumn())
+      .getDisplayValues()[0].includes(h)
+  ));
+});
+}
+function inspectTestOrder() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet()
+    .getSheetByName('Orders');
+
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn())
+    .getDisplayValues()[0];
+
+  const values = sheet.getRange(3, 1, 1, sheet.getLastColumn())
+    .getDisplayValues()[0];
+
+  ['Address', 'Order Status'].forEach(name => {
+    const index = headers.indexOf(name);
+    Logger.log(name + ' column: ' + (index + 1));
+    Logger.log(name + ' value: ' +
+      (index >= 0 ? JSON.stringify(values[index]) : 'HEADER NOT FOUND'));
+  });
+}
+
+
+
+function telegramApi_(method, payload) {
+const token = PropertiesService.getScriptProperties()
+.getProperty('STAFF_BOT_TOKEN');
+
+if (!token) {
+throw new Error('STAFF_BOT_TOKEN is missing.');
+}
+
+const response = UrlFetchApp.fetch(
+'https://api.telegram.org/bot' + token + '/' + method,
+{
+method: 'post',
+contentType: 'application/json',
+payload: JSON.stringify(payload),
+muteHttpExceptions: true
+}
+);
+
+const result = JSON.parse(response.getContentText());
+
+if (!result.ok) {
+throw new Error(
+'Telegram ' + method + ' failed: ' + result.description
+);
+}
+
+return result.result;
+}
+
+function doPost(e) { PropertiesService.getScriptProperties()
+  .setProperty('LAST_WEBHOOK_HIT', new Date().toISOString());
+try {
+const props = PropertiesService.getScriptProperties();
+const expectedKey = props.getProperty('TELEGRAM_WEBHOOK_SECRET');
+
+// Order ID generation was retired. Staff assigns Order IDs after review.
+// This webhook now handles only human handover, Meta activity, and Telegram callbacks.
+
+// HUMAN HANDOVER WEBHOOK
+const rawBody = e && e.postData && e.postData.contents;
+
+if (rawBody) {
+let handoverData = null;
+
+try {
+handoverData = JSON.parse(rawBody);
+} catch (parseError) {
+handoverData = null;
+}
+
+if (
+handoverData &&
+handoverData.event === 'human_handover'
+) {
+const handoverSecret =
+props.getProperty('HANDOVER_WEBHOOK_SECRET');
+
+const receivedSecret = String(
+  handoverData.secret ||
+  (e && e.parameter && (
+    e.parameter.secret ||
+    e.parameter['X-Api-Key'] ||
+    e.parameter['x-api-key']
+  )) ||
+  ''
+);
+
+props.setProperty(
+  'HANDOVER_DEBUG',
+  JSON.stringify({
+    storedSecretExists: !!handoverSecret,
+    receivedParameterExists: !!receivedSecret,
+    secretMatches: !!handoverSecret &&
+      receivedSecret === handoverSecret,
+    parameterNames: e && e.parameter
+      ? Object.keys(e.parameter)
+      : []
+  })
+);
+
+if (
+  !handoverSecret ||
+  receivedSecret !== handoverSecret
+) {
+  throw new Error('Unauthorized handover request.');
+}
+
+sendStaffTelegram_(
+  '🔔 HUMAN HANDOVER NOTIFICATION\n\n' +
+  'AI က Customer တစ်ယောက်ကို Admin ဆီ လွှဲထားပါတယ်။\n\n' +
+  'ကျေးဇူးပြုပြီး Messenger မှာ စစ်ဆေးပေးပါ။'
+);
+
+return ContentService
+  .createTextOutput(JSON.stringify({
+    success: true,
+    event: 'human_handover'
+  }))
+  .setMimeType(ContentService.MimeType.JSON);
+}
+
+if (handoverData && handoverData.event === 'meta_messenger_activity') {
+  const result = handleMetaMessengerActivity_(handoverData);
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+if (handoverData && handoverData.event === 'meta_payment_proof') {
+  const result = handleMetaPaymentProof_(handoverData);
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+}
+
+if (
+  !expectedKey ||
+  !e ||
+  !e.parameter ||
+  e.parameter.key !== expectedKey
+) {
+  throw new Error('Unauthorized webhook request.');
+}
+
+if (!e.postData || !e.postData.contents) {
+  throw new Error('Empty webhook request.');
+}
+
+const update = JSON.parse(e.postData.contents);
+
+if (update.callback_query) {
+  handlePaymentCallback_(update.callback_query);
+}
+
+return ContentService.createTextOutput('OK');
+} catch (error) {
+  const props = PropertiesService.getScriptProperties();
+
+  props.setProperty(
+    'LAST_WEBHOOK_ERROR',
+    new Date().toISOString() + '\n' +
+    String(error.stack || error.message || error)
+  );
+
+  return ContentService.createTextOutput('ERROR');
+}
+}
+
+
+/**
+ * Bootstrap the Telegram payment-button allowlist from admins of the configured
+ * private staff group. Run this once manually after deployment. Every non-bot
+ * creator/administrator of CHAT_ID will be allowed to confirm/reject payments.
+ */
+function bootstrapStaffAllowedUserIdsFromGroupAdmins() {
+  const props = PropertiesService.getScriptProperties();
+  const chatId = String(props.getProperty('CHAT_ID') || '').trim();
+  if (!chatId) throw new Error('CHAT_ID is missing from Script Properties.');
+
+  const admins = telegramApi_('getChatAdministrators', { chat_id: chatId });
+  const ids = (Array.isArray(admins) ? admins : [])
+    .filter(function (entry) {
+      return entry && entry.user && !entry.user.is_bot &&
+        (entry.status === 'creator' || entry.status === 'administrator');
+    })
+    .map(function (entry) { return String(entry.user.id || '').trim(); })
+    .filter(function (id) { return /^\d+$/.test(id); });
+
+  const uniqueIds = Array.from(new Set(ids));
+  if (!uniqueIds.length) {
+    throw new Error('No human Telegram group administrators were returned. Check the staff bot permissions and CHAT_ID.');
+  }
+
+  props.setProperty('STAFF_ALLOWED_USER_IDS', uniqueIds.join(','));
+  Logger.log('STAFF_ALLOWED_USER_IDS configured from staff-group administrators. Approved user count: ' + uniqueIds.length);
+  return { success: true, allowedUserCount: uniqueIds.length };
+}
+
+function checkStaffAllowedUserIds() {
+  const ids = String(PropertiesService.getScriptProperties().getProperty('STAFF_ALLOWED_USER_IDS') || '')
+    .split(/[;,\s]+/).map(function (id) { return id.trim(); })
+    .filter(function (id) { return /^\d+$/.test(id); });
+  Logger.log('Valid staff Telegram IDs configured: ' + ids.length);
+  return { configured: ids.length > 0, count: ids.length };
+}
+
+function getOrCreatePaymentProofFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const storedId = String(props.getProperty('PAYMENT_PROOF_FOLDER_ID') || '').trim();
+  if (storedId) {
+    try { return DriveApp.getFolderById(storedId); }
+    catch (error) { throw new Error('PAYMENT_PROOF_FOLDER_ID exists but the folder is unavailable. Check the folder before replacing the ID.'); }
+  }
+  const folder = DriveApp.createFolder('Shwe & Mya Payment Proofs');
+  props.setProperty('PAYMENT_PROOF_FOLDER_ID', folder.getId());
+  Logger.log('Created private payment-proof folder. Folder ID saved in Script Properties.');
+  return folder;
+}
+
+/**
+ * Run once manually after deploying. Creates one daily trigger at approximately
+ * 03:00 Asia/Yangon. Only proof files created by this automation are eligible.
+ */
+function installPaymentProofCleanupTrigger() {
+  const folder = getOrCreatePaymentProofFolder_();
+  const handler = 'cleanupPaymentProofsOlderThan7Days';
+  const existing = ScriptApp.getProjectTriggers().filter(function (trigger) {
+    return trigger.getHandlerFunction() === handler;
+  });
+  if (!existing.length) {
+    ScriptApp.newTrigger(handler).timeBased().everyDays(1).atHour(3)
+      .inTimezone('Asia/Yangon').create();
+  }
+  Logger.log('7-day proof cleanup configured. Folder ID saved; daily trigger count: ' +
+    Math.max(existing.length, 1));
+  return { success: true, folderConfigured: true, dailyTriggerPresent: true };
+}
+
+/**
+ * Moves matching proof images older than seven full days to Drive Trash.
+ * Does not permanently delete them and does not touch unrelated folder files.
+ */
+function cleanupPaymentProofsOlderThan7Days() {
+  const props = PropertiesService.getScriptProperties();
+  const folderId = String(props.getProperty('PAYMENT_PROOF_FOLDER_ID') || '').trim();
+  if (!folderId) throw new Error('PAYMENT_PROOF_FOLDER_ID is missing. Run installPaymentProofCleanupTrigger first.');
+
+  const folder = DriveApp.getFolderById(folderId);
+  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const files = folder.getFiles();
+  let scanned = 0;
+  let trashed = 0;
+  while (files.hasNext()) {
+    const file = files.next();
+    scanned++;
+    const name = String(file.getName() || '');
+    const description = String(file.getDescription() || '');
+    if (name.indexOf('payment-proof-') !== 0 || description.indexOf('SHWE_MYA_PAYMENT_PROOF') !== 0) continue;
+    if (file.isTrashed()) continue;
+    const created = file.getDateCreated();
+    if (created && created.getTime() <= cutoff) {
+      file.setTrashed(true);
+      trashed++;
+    }
+  }
+  Logger.log('Payment proof cleanup: scanned=' + scanned + ', movedToTrash=' + trashed + ', retentionDays=7.');
+  return { success: true, scanned: scanned, movedToTrash: trashed, retentionDays: 7 };
+}
+
+function checkPaymentProofCleanupSetup() {
+  const props = PropertiesService.getScriptProperties();
+  const folderId = String(props.getProperty('PAYMENT_PROOF_FOLDER_ID') || '').trim();
+  const triggerCount = ScriptApp.getProjectTriggers().filter(function (trigger) {
+    return trigger.getHandlerFunction() === 'cleanupPaymentProofsOlderThan7Days';
+  }).length;
+  let folderAvailable = false;
+  if (folderId) {
+    try { DriveApp.getFolderById(folderId); folderAvailable = true; } catch (_) {}
+  }
+  return { folderConfigured: !!folderId, folderAvailable: folderAvailable, cleanupTriggerCount: triggerCount };
+}
+
+function isAllowedMetaImageUrl_(imageUrl) {
+  const match = /^https:\/\/([^\/?#]+)\//i.exec(String(imageUrl || '').trim());
+  if (!match) return false;
+  const host = match[1].toLowerCase().split(':')[0];
+  return host === 'fbcdn.net' || host.endsWith('.fbcdn.net') ||
+    host === 'fbsbx.com' || host.endsWith('.fbsbx.com');
+}
+
+function sendTelegramPhoto_(blob, caption) {
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty('STAFF_BOT_TOKEN');
+  const chatId = props.getProperty('CHAT_ID');
+  if (!token || !chatId) throw new Error('STAFF_BOT_TOKEN or CHAT_ID is missing.');
+
+  const payload = { chat_id: chatId, photo: blob, caption: String(caption || '').substring(0, 1024) };
+  const response = UrlFetchApp.fetch(
+    'https://api.telegram.org/bot' + token + '/sendPhoto',
+    { method: 'post', payload: payload, muteHttpExceptions: true }
+  );
+  let result = {};
+  try { result = JSON.parse(response.getContentText() || '{}'); } catch (_) {}
+  if (response.getResponseCode() < 200 || response.getResponseCode() >= 300 || !result.ok) {
+    throw new Error('Telegram sendPhoto failed: ' + String(result.description || response.getContentText()).substring(0, 500));
+  }
+  return result.result;
+}
+
+/**
+ * Receives a Meta-verified image attachment. It accepts only Meta CDN URLs,
+ * associates the image with one unique pending payment by PSID and sends the
+ * actual image bytes to the private staff Telegram group. A screenshot is never
+ * treated as payment confirmation.
+ */
+function handleMetaPaymentProof_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const expectedSecret = props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET');
+  if (!expectedSecret || String(payload && payload.secret || '') !== expectedSecret) {
+    throw new Error('Unauthorized Meta payment-proof relay.');
+  }
+
+  const psid = String(payload && payload.psid || '').trim();
+  const imageUrl = String(payload && payload.imageUrl || '').trim();
+  const messageId = String(payload && payload.messageId || '').trim();
+  const timestamp = Date.parse(String(payload && payload.timestamp || ''));
+  if (!/^\d{5,30}$/.test(psid)) throw new Error('Invalid Messenger PSID.');
+  if (!Number.isFinite(timestamp) || timestamp <= 0 || timestamp > Date.now() + 5 * 60 * 1000) {
+    throw new Error('Invalid or future Meta payment-proof timestamp.');
+  }
+  if (!isAllowedMetaImageUrl_(imageUrl)) throw new Error('Payment proof URL is not an approved Meta CDN URL.');
+  if (!messageId || !/^[A-Za-z0-9_.:-]{1,200}$/.test(messageId)) throw new Error('A valid Meta message ID is required for deduplication.');
+
+  const dedupeKey = 'META_PAYMENT_PROOF_' + messageId.replace(/[^A-Za-z0-9_-]/g, '_').substring(0, 120);
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('Payment-proof processing is busy.');
+
+  try {
+    const prior = props.getProperty(dedupeKey);
+    if (prior && prior !== 'FAILED_RETRYABLE') {
+      return { success: true, duplicate: true, status: prior };
+    }
+    props.setProperty(dedupeKey, 'PROCESSING');
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) throw new Error('The active Production spreadsheet is unavailable.');
+
+    // Link the image only when the Messenger PSID, assigned Order ID and one
+    // pending Payments row are all unambiguous. Still forward a verified image
+    // to staff when it cannot be linked, so the evidence is not silently lost.
+    let orderId = '';
+    let customerName = '';
+    let pendingPayment = null;
+    let paymentSheet = ss.getSheetByName('Payments');
+    let proofCell = null;
+    let amountText = '';
+    let currencyText = '';
+
+    const orderSheet = ss.getSheetByName('Orders');
+    if (orderSheet && orderSheet.getLastRow() >= 2 && orderSheet.getLastColumn() > 0) {
+      const orderHeaders = orderSheet.getRange(1, 1, 1, orderSheet.getLastColumn())
+        .getDisplayValues()[0].map(function (x) { return String(x).trim(); });
+      const oi = {};
+      orderHeaders.forEach(function (h, i) { oi[h] = i; });
+      if (oi['Messenger PSID'] !== undefined && oi['Order ID'] !== undefined) {
+        const orderRows = orderSheet.getRange(2, 1, orderSheet.getLastRow() - 1, orderHeaders.length).getDisplayValues();
+        const orderMatches = [];
+        orderRows.forEach(function (row, i) {
+          if (String(row[oi['Messenger PSID']] || '').trim() === psid) {
+            orderMatches.push({ rowNumber: i + 2, row: row });
+          }
+        });
+
+        if (orderMatches.length === 1) {
+          const order = orderMatches[0];
+          orderId = String(order.row[oi['Order ID']] || '').trim();
+          customerName = oi['Customer Name'] === undefined ? '' : String(order.row[oi['Customer Name']] || '').trim();
+        }
+      }
+    }
+
+    if (orderId && paymentSheet && paymentSheet.getLastRow() >= 2 && paymentSheet.getLastColumn() > 0) {
+      const paymentHeaders = paymentSheet.getRange(1, 1, 1, paymentSheet.getLastColumn())
+        .getDisplayValues()[0].map(function (x) { return String(x).trim(); });
+      const pi = {};
+      paymentHeaders.forEach(function (h, i) { pi[h] = i; });
+      if (pi['Order ID'] !== undefined && pi['Payment Status'] !== undefined && pi['Proof Reference'] !== undefined) {
+        const paymentRows = paymentSheet.getRange(2, 1, paymentSheet.getLastRow() - 1, paymentHeaders.length).getDisplayValues();
+        const pending = [];
+        paymentRows.forEach(function (row, i) {
+          const sameOrder = String(row[pi['Order ID']] || '').trim() === orderId;
+          const status = String(row[pi['Payment Status']] || '').trim().toUpperCase();
+          if (sameOrder && ['PENDING', 'PENDING VERIFICATION', 'AWAITING VERIFICATION'].indexOf(status) >= 0) {
+            pending.push({ rowNumber: i + 2, row: row, columns: pi });
+          }
+        });
+        if (pending.length === 1) {
+          pendingPayment = pending[0];
+          proofCell = paymentSheet.getRange(pendingPayment.rowNumber, pi['Proof Reference'] + 1);
+          amountText = pi['Amount'] === undefined ? '' : String(pendingPayment.row[pi['Amount']] || '').trim();
+          currencyText = pi['Currency'] === undefined ? '' : String(pendingPayment.row[pi['Currency']] || '').trim();
+        }
+      }
+    }
+
+    const imageResponse = UrlFetchApp.fetch(imageUrl, {
+      method: 'get',
+      followRedirects: true,
+      muteHttpExceptions: true
+    });
+    const httpCode = imageResponse.getResponseCode();
+    if (httpCode !== 200) throw new Error('Meta image download failed. HTTP ' + httpCode);
+
+    const responseHeaders = imageResponse.getHeaders();
+    const contentType = String(responseHeaders['Content-Type'] || responseHeaders['content-type'] || '')
+      .split(';')[0].trim().toLowerCase();
+    if (contentType !== 'image/jpeg' && contentType !== 'image/png') {
+      throw new Error('Only JPEG and PNG payment screenshots are accepted for Telegram photo delivery.');
+    }
+    const contentLength = Number(responseHeaders['Content-Length'] || responseHeaders['content-length'] || 0);
+    if (contentLength > 10 * 1024 * 1024) throw new Error('Payment screenshot exceeds Telegram photo size limit.');
+
+    const blob = imageResponse.getBlob();
+    const bytes = blob.getBytes();
+    if (!bytes || !bytes.length || bytes.length > 10 * 1024 * 1024) {
+      throw new Error('Payment image must be between 1 byte and 10 MB for Telegram photo delivery.');
+    }
+
+    const folder = getOrCreatePaymentProofFolder_();
+    const extension = contentType === 'image/png' ? 'png' : 'jpg';
+    const safeOrderId = (orderId || 'unmatched').replace(/[^A-Za-z0-9_-]/g, '_').substring(0, 60);
+    const safeMessageId = messageId.replace(/[^A-Za-z0-9_-]/g, '_').substring(0, 80);
+    const proofFileName = 'payment-proof-' + safeOrderId + '-' + safeMessageId + '.' + extension;
+    blob.setName(proofFileName);
+    const existingFiles = folder.getFilesByName(proofFileName);
+    const file = existingFiles.hasNext() ? existingFiles.next() : folder.createFile(blob);
+    file.setDescription('SHWE_MYA_PAYMENT_PROOF | Order ID: ' + (orderId || 'UNMATCHED') + ' | Messenger message: ' + messageId);
+
+    let paymentRowLinked = false;
+    if (proofCell && pendingPayment) {
+      const oldReference = String(proofCell.getDisplayValue() || '').trim();
+      const fileReference = 'DRIVE_FILE_ID:' + file.getId();
+      if (oldReference.split(/[;\n]+/).indexOf(fileReference) < 0) {
+        proofCell.setValue(oldReference ? oldReference + '\n' + fileReference : fileReference);
+      }
+      paymentRowLinked = true;
+    }
+
+    const caption = '💳 PAYMENT PROOF RECEIVED' +
+      '\nOrder ID: ' + (orderId || 'UNMATCHED - STAFF REVIEW REQUIRED') +
+      (customerName ? '\nCustomer: ' + customerName : '') +
+      (amountText ? '\nAmount: ' + amountText + (currencyText ? ' ' + currencyText : '') : '') +
+      '\nMessenger PSID ending: ****' + psid.slice(-4) +
+      '\nPayment row linked: ' + (paymentRowLinked ? 'Yes' : 'No, manual matching required') +
+      '\nStatus: Awaiting staff verification. Screenshot alone is not payment confirmation.';
+
+    let telegramMessageId = '';
+    try {
+      const sent = sendTelegramPhoto_(blob, caption);
+      telegramMessageId = String(sent && sent.message_id || '');
+      props.setProperty(dedupeKey, 'SENT');
+    } catch (telegramError) {
+      props.setProperty(dedupeKey, 'STORED_TELEGRAM_FAILED');
+      try {
+        sendStaffTelegram_('⚠️ PAYMENT PROOF STORED BUT PHOTO DELIVERY FAILED' +
+          '\nOrder ID: ' + (orderId || 'UNMATCHED') +
+          '\nDrive file ID: ' + file.getId() +
+          '\nReason: ' + String(telegramError.message || telegramError).substring(0, 300));
+      } catch (_) {}
+      throw telegramError;
+    }
+
+    return {
+      success: true,
+      proofStored: true,
+      telegramSent: true,
+      paymentRowLinked: paymentRowLinked,
+      orderId: orderId || null,
+      telegramMessageId: telegramMessageId
+    };
+  } catch (error) {
+    if (props.getProperty(dedupeKey) === 'PROCESSING') {
+      props.setProperty(dedupeKey, 'FAILED_RETRYABLE');
+    }
+    Logger.log('Meta payment proof processing failed: ' + String(error.message || error));
+    throw error;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Receives Meta-verified inbound Messenger activity from the Cloudflare Worker.
+ * Only exact Messenger PSID matches are updated. Message text is never stored.
+ */
+function handleMetaMessengerActivity_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const expectedSecret = props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET');
+  const receivedSecret = String(payload && payload.secret || '');
+
+  if (!expectedSecret || receivedSecret !== expectedSecret) {
+    throw new Error('Unauthorized Meta activity relay.');
+  }
+
+  const events = Array.isArray(payload.events) ? payload.events : [];
+  if (events.length > 100) {
+    throw new Error('Too many Meta activity events in one request.');
+  }
+
+  const latestByPsid = {};
+  events.forEach(function(event) {
+    const psid = String(event && event.psid || '').trim();
+    const timestamp = Date.parse(String(event && event.timestamp || ''));
+    if (!/^\d{5,30}$/.test(psid) || !Number.isFinite(timestamp)) return;
+    if (!latestByPsid[psid] || timestamp > latestByPsid[psid].getTime()) {
+      latestByPsid[psid] = new Date(timestamp);
+    }
+  });
+
+  const psids = Object.keys(latestByPsid);
+  if (!psids.length) {
+    return { success: true, event: 'meta_messenger_activity', matchedRows: 0, updatedRows: 0 };
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error('Meta activity update is busy.');
+  }
+
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Orders');
+    if (!sheet) throw new Error('Orders sheet is missing.');
+
+    const lastRow = sheet.getLastRow();
+    const lastColumn = sheet.getLastColumn();
+    if (lastRow < 2) {
+      return { success: true, event: 'meta_messenger_activity', matchedRows: 0, updatedRows: 0 };
+    }
+
+    const headers = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0];
+    const psidColumn = headers.indexOf('Messenger PSID') + 1;
+    const lastCustomerAtColumn = headers.indexOf('Last Customer At') + 1;
+    if (!psidColumn || !lastCustomerAtColumn) {
+      throw new Error('Orders sheet must contain Messenger PSID and Last Customer At headers.');
+    }
+
+    const rowCount = lastRow - 1;
+    const psidValues = sheet.getRange(2, psidColumn, rowCount, 1).getDisplayValues();
+    const timestampRange = sheet.getRange(2, lastCustomerAtColumn, rowCount, 1);
+    const timestampValues = timestampRange.getValues();
+    let matchedRows = 0;
+    let updatedRows = 0;
+
+    for (let i = 0; i < rowCount; i++) {
+      const rowPsid = String(psidValues[i][0] || '').trim();
+      const incoming = latestByPsid[rowPsid];
+      if (!incoming) continue;
+      matchedRows++;
+
+      const currentValue = timestampValues[i][0];
+      const currentTime = currentValue instanceof Date
+        ? currentValue.getTime()
+        : Date.parse(String(currentValue || ''));
+
+      if (!Number.isFinite(currentTime) || incoming.getTime() > currentTime) {
+        timestampValues[i][0] = incoming;
+        updatedRows++;
+      }
+    }
+
+    if (updatedRows) timestampRange.setValues(timestampValues);
+
+    return {
+      success: true,
+      event: 'meta_messenger_activity',
+      matchedRows: matchedRows,
+      updatedRows: updatedRows
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handlePaymentCallback_(callback) {
+const callbackId = callback.id;
+const callbackData = String(callback.data || '');
+const message = callback.message;
+
+// 1. Telegram ကို ချက်ချင်း အကြောင်းပြန်ပါ
+try {
+telegramApi_('answerCallbackQuery', {
+callback_query_id: callbackId,
+text: 'စစ်ဆေးပြီး လုပ်ဆောင်နေပါတယ်။ ခဏစောင့်ပါ။',
+show_alert: false
+});
+} catch (error) {
+Logger.log('Callback acknowledgement failed: ' + error.message);
+}
+
+// 2. Group မှလာတာ ဟုတ်မဟုတ် စစ်ပါ
+if (!message || !message.chat) {
+Logger.log('Callback has no group message.');
+return;
+}
+
+const props = PropertiesService.getScriptProperties();
+const expectedChatId = String(props.getProperty('CHAT_ID') || '');
+const actualChatId = String(message.chat.id);
+
+if (!expectedChatId || actualChatId !== expectedChatId) {
+Logger.log('Unauthorized Telegram group.');
+return;
+}
+
+// 2A. Allow only explicitly approved staff Telegram user IDs.
+// Set Script Property STAFF_ALLOWED_USER_IDS to comma-separated numeric IDs.
+const allowedStaffIds = String(
+  props.getProperty('STAFF_ALLOWED_USER_IDS') || ''
+).split(/[;,\s]+/).map(function (id) {
+  return id.trim();
+}).filter(function (id) {
+  return /^\d+$/.test(id);
+});
+
+const invokingUserId = String(
+  callback.from && callback.from.id || ''
+).trim();
+
+if (!allowedStaffIds.length || !invokingUserId ||
+    allowedStaffIds.indexOf(invokingUserId) === -1) {
+  Logger.log('Unauthorized Telegram staff user.');
+  return;
+}
+
+// 3. Button Data စစ်ပါ
+const match = callbackData.match(/^pay:([CR]):(.+)$/);
+
+if (!match) {
+Logger.log('Invalid payment callback data.');
+return;
+}
+
+const action = match[1];
+const paymentId = match[2];
+
+// 4. တစ်ချိန်တည်းမှာ နှစ်ယောက်နှိပ်တာကို ကာကွယ်ပါ
+const lock = LockService.getScriptLock();
+
+if (!lock.tryLock(10000)) {
+telegramApi_('sendMessage', {
+chat_id: message.chat.id,
+text: 'လုပ်ဆောင်နေပါတယ်။ ခဏနေမှ ထပ်ကြည့်ပါ။'
+});
+return;
+}
+
+try {
+const ss = SpreadsheetApp.getActiveSpreadsheet();
+const paymentSheet = ss.getSheetByName('Payments');
+const orderSheet = ss.getSheetByName('Orders');
+
+if (!paymentSheet || !orderSheet) {
+  throw new Error('Orders or Payments sheet is missing.');
+}
+
+// 5. Column Header များကို ရှာပါ
+const paymentHeaders = paymentSheet
+  .getRange(1, 1, 1, paymentSheet.getLastColumn())
+  .getDisplayValues()[0];
+
+const orderHeaders = orderSheet
+  .getRange(1, 1, 1, orderSheet.getLastColumn())
+  .getDisplayValues()[0];
+
+const paymentCol = {};
+const orderCol = {};
+
+paymentHeaders.forEach((h, i) => {
+  paymentCol[String(h).trim()] = i;
+});
+
+orderHeaders.forEach((h, i) => {
+  orderCol[String(h).trim()] = i;
+});
+
+[
+  'Payment ID',
+  'Order ID',
+  'Payment Status',
+  'Verified By',
+  'Verified At'
+].forEach(h => {
+  if (paymentCol[h] === undefined) {
+    throw new Error('Payments missing header: ' + h);
+  }
+});
+
+['Order ID', 'Order Status'].forEach(h => {
+  if (orderCol[h] === undefined) {
+    throw new Error('Orders missing header: ' + h);
+  }
+});
+
+// 6. Payment ID ကို တစ်ခုတည်းရှိကြောင်း စစ်ပါ
+const paymentLastRow = paymentSheet.getLastRow();
+const orderLastRow = orderSheet.getLastRow();
+
+if (paymentLastRow < 2 || orderLastRow < 2) {
+  throw new Error('No matching payment or order data.');
+}
+
+const paymentRows = paymentSheet
+  .getRange(
+    2, 1,
+    paymentLastRow - 1,
+    paymentSheet.getLastColumn()
+  )
+  .getDisplayValues();
+
+const paymentMatches = [];
+
+paymentRows.forEach((row, index) => {
+  if (
+    String(row[paymentCol['Payment ID']]).trim() === paymentId
+  ) {
+    paymentMatches.push({
+      rowNumber: index + 2,
+      row: row
+    });
+  }
+});
+
+if (paymentMatches.length !== 1) {
+  throw new Error(
+    'Payment ID must match exactly one row. Found: ' +
+    paymentMatches.length
+  );
+}
+
+const paymentMatch = paymentMatches[0];
+const paymentRowNumber = paymentMatch.rowNumber;
+const paymentRow = paymentMatch.row;
+
+const orderId = String(
+  paymentRow[paymentCol['Order ID']] || ''
+).trim();
+
+if (!orderId) {
+  throw new Error('Payment has no Order ID.');
+}
+
+// 7. Payment လက်ရှိ Status စစ်ပါ
+const currentStatus = String(
+  paymentRow[paymentCol['Payment Status']] || ''
+).trim().toUpperCase();
+
+if (
+  ![
+    'PENDING',
+    'PENDING VERIFICATION',
+    'AWAITING VERIFICATION'
+  ].includes(currentStatus)
+) {
+  throw new Error(
+    'Payment is already processed or not pending. Status: ' +
+    currentStatus
+  );
+}
+
+// 8. Order ID ကို တစ်ခုတည်းရှိကြောင်း စစ်ပါ
+const orderRows = orderSheet
+  .getRange(
+    2, 1,
+    orderLastRow - 1,
+    orderSheet.getLastColumn()
+  )
+  .getDisplayValues();
+
+const orderMatches = [];
+
+orderRows.forEach((row, index) => {
+  if (
+    String(row[orderCol['Order ID']]).trim() === orderId
+  ) {
+    orderMatches.push(index + 2);
+  }
+});
+
+if (orderMatches.length !== 1) {
+  throw new Error(
+    'Order ID must match exactly one row. Found: ' +
+    orderMatches.length
+  );
+}
+
+const orderRowNumber = orderMatches[0];
+
+// 9. Staff အချက်အလက်
+const user = callback.from || {};
+
+const staffName = [
+  user.first_name || '',
+  user.last_name || ''
+].join(' ').trim();
+
+const staffIdentity =
+  'Telegram: ' +
+  (staffName || 'Staff') +
+  (user.username ? ' (@' + user.username + ')' : '') +
+  ' [ID: ' + (user.id || 'Unknown') + ']';
+
+// 10. CONFIRM သို့မဟုတ် REJECT
+if (action === 'C') {
+  paymentSheet.getRange(
+    paymentRowNumber,
+    paymentCol['Payment Status'] + 1
+  ).setValue('Paid');
+
+  paymentSheet.getRange(
+    paymentRowNumber,
+    paymentCol['Verified By'] + 1
+  ).setValue(staffIdentity);
+
+  paymentSheet.getRange(
+    paymentRowNumber,
+    paymentCol['Verified At'] + 1
+  ).setValue(new Date());
+
+  orderSheet.getRange(
+    orderRowNumber,
+    orderCol['Order Status'] + 1
+  ).setValue('Confirmed');
+
+} else {
+paymentSheet.getRange(
+paymentRowNumber,
+paymentCol['Payment Status'] + 1
+).setValue('Rejected');
+
+paymentSheet.getRange(
+paymentRowNumber,
+paymentCol['Verified By'] + 1
+).clearContent();
+
+paymentSheet.getRange(
+paymentRowNumber,
+paymentCol['Verified At'] + 1
+).clearContent();
+}
+
+SpreadsheetApp.flush();
+
+// 10A. AUTO INVOICE: Generate PDF and send after payment confirmation
+if (action === 'C') {
+try {
+const invoiceResult = createInvoiceAfterPayment_(
+ss,
+paymentSheet,
+paymentRowNumber,
+paymentRow,
+paymentCol,
+orderSheet,
+orderRowNumber,
+orderCol,
+staffIdentity
+);
+
+if (
+invoiceResult &&
+invoiceResult.success === true &&
+invoiceResult.key &&
+invoiceResult.invoiceNumber &&
+invoiceResult.orderId
+) {
+sendInvoiceToMessenger_(
+paymentSheet,
+paymentRowNumber,
+orderSheet,
+orderRowNumber,
+invoiceResult.invoiceNumber,
+invoiceResult.orderId
+);
+
+} else {
+Logger.log(
+'Invoice generation was skipped or did not return valid data. Messenger send skipped.'
+);
+
+telegramApi_('sendMessage', {
+chat_id: message.chat.id,
+text:
+'⚠️ PAYMENT CONFIRMED, BUT INVOICE WAS NOT GENERATED\n' +
+'Order ID: ' + orderId +
+'\nMessenger delivery was skipped. Staff review required.'
+});
+}
+
+} catch (invoiceError) {
+const invoiceErrorMessage = String(
+invoiceError && invoiceError.message
+? invoiceError.message
+: invoiceError
+);
+
+Logger.log(
+'Invoice generation/send error: ' +
+invoiceErrorMessage
+);
+
+try {
+telegramApi_('sendMessage', {
+chat_id: message.chat.id,
+text:
+'⚠️ PAYMENT CONFIRMED, BUT INVOICE FAILED\n' +
+'Order ID: ' + orderId + '\n' +
+'Reason: ' +
+invoiceErrorMessage.substring(0, 500)
+});
+
+} catch (notifyError) {
+Logger.log(
+'Invoice error notification failed: ' +
+String(notifyError.message || notifyError)
+);
+}
+}
+}
+
+// 11. Telegram Group Message ကို ပြင်ပါ
+const resultText = action === 'C'
+? '✅ PAYMENT CONFIRMED\nOrder ID: ' + orderId +
+'\nVerified By: ' + staffIdentity
+: '❌ PAYMENT REJECTED\nOrder ID: ' + orderId +
+'\nAction By: ' + staffIdentity;
+
+
+const oldText = String(message.text || '');
+const newText = oldText + '\n\n' + resultText;
+
+telegramApi_('editMessageText', {
+  chat_id: message.chat.id,
+  message_id: message.message_id,
+  text: newText.substring(0, 4000),
+  reply_markup: {
+    inline_keyboard: []
+  }
+});
+} catch (error) {
+Logger.log('Payment callback failed: ' + error.message);
+
+// Callback ကို အချိန်မီဖြေပြီးသားဖြစ်လို့
+// sendMessage နဲ့ Error ကို Group ထဲ အသိပေးပါ
+try {
+  telegramApi_('sendMessage', {
+    chat_id: message.chat.id,
+    text: '⚠️ Payment လုပ်ဆောင်မှု မအောင်မြင်ပါ။\n' +
+      'အကြောင်းရင်း: ' + error.message.substring(0, 500)
+  });
+} catch (notifyError) {
+  Logger.log('Error notification failed: ' + notifyError.message);
+}
+} finally {
+lock.releaseLock();
+}
+}
+function setTelegramWebhook() {
+const props = PropertiesService.getScriptProperties();
+const token = props.getProperty('STAFF_BOT_TOKEN');
+
+if (!token) {
+throw new Error('STAFF_BOT_TOKEN is missing.');
+}
+
+const webAppUrl = 'https://script.google.com/macros/s/AKfycbztmeYU_Q7xVo0i0hM-oWL_unoeD1f7ahpQvgMtL_ehdtA7J6rF_cIu1UsreSPVkOwO/exec';
+
+if (!webAppUrl) {
+throw new Error(
+'Web App deployment URL is missing. Deploy the script first.'
+);
+}
+
+let secret = props.getProperty('TELEGRAM_WEBHOOK_SECRET');
+
+if (!secret) {
+secret = Utilities.getUuid().replace(/-/g, '') +
+Utilities.getUuid().replace(/-/g, '');
+
+props.setProperty('TELEGRAM_WEBHOOK_SECRET', secret);
+}
+
+const webhookUrl =
+webAppUrl + '?key=' + encodeURIComponent(secret);
+
+const response = UrlFetchApp.fetch(
+'https://api.telegram.org/bot' + token + '/setWebhook',
+{
+method: 'post',
+contentType: 'application/json',
+payload: JSON.stringify({
+url: webhookUrl,
+allowed_updates: ['callback_query']
+}),
+muteHttpExceptions: true
+}
+);
+
+const result = JSON.parse(response.getContentText());
+
+if (!result.ok) {
+throw new Error(
+'Webhook setup failed: ' + result.description
+);
+}
+
+Logger.log('Telegram webhook setup successful.');
+}
+
+
+function diagnoseTelegramWebhook() {
+  const token = PropertiesService
+    .getScriptProperties()
+    .getProperty('STAFF_BOT_TOKEN');
+
+  if (!token) {
+    throw new Error('STAFF_BOT_TOKEN is missing.');
+  }
+
+  const response = UrlFetchApp.fetch(
+    'https://api.telegram.org/bot' + token + '/getWebhookInfo'
+  );
+
+  const result = JSON.parse(response.getContentText());
+
+  if (!result.ok) {
+    throw new Error(result.description);
+  }
+
+  const info = result.result;
+
+  Logger.log('Webhook URL exists: ' + !!info.url);
+  Logger.log('Pending updates: ' + info.pending_update_count);
+  Logger.log('Last error date: ' + (info.last_error_date || 'None'));
+  Logger.log('Last error message: ' + (info.last_error_message || 'None'));
+  Logger.log('Allowed updates: ' + JSON.stringify(info.allowed_updates || []));
+}
+
+
+function readWebhookError() {
+  const error = PropertiesService
+    .getScriptProperties()
+    .getProperty('LAST_WEBHOOK_ERROR');
+
+  Logger.log(error || 'No webhook error recorded.');
+}
+
+function readWebhookHit() {
+  const hit = PropertiesService
+    .getScriptProperties()
+    .getProperty('LAST_WEBHOOK_HIT');
+
+  Logger.log(hit || 'NO WEBHOOK HIT');
+}
+
+
+function checkWebhookUrl() {
+  const token = PropertiesService
+    .getScriptProperties()
+    .getProperty('STAFF_BOT_TOKEN');
+
+  const response = UrlFetchApp.fetch(
+    'https://api.telegram.org/bot' + token + '/getWebhookInfo'
+  );
+
+  const info = JSON.parse(response.getContentText()).result;
+
+  Logger.log('Webhook URL: ' + info.url);
+  Logger.log('Pending: ' + info.pending_update_count);
+  Logger.log('Last Error: ' + (info.last_error_message || 'None'));
+}
+
+function checkLastWebhookError() {
+  const props = PropertiesService.getScriptProperties();
+  const error = props.getProperty('LAST_WEBHOOK_ERROR');
+
+  Logger.log(error || 'No saved webhook error.');
+}
+
+function checkHandoverDebug() {
+  const value = PropertiesService
+    .getScriptProperties()
+    .getProperty('HANDOVER_DEBUG');
+
+  Logger.log(value || 'No diagnostic data found.');
+}
