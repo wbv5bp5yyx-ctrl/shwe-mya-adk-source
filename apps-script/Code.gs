@@ -1007,7 +1007,7 @@ function preparePaymentProofRow_(sheet, headers, order, messageId) {
     if (status === 'PROOF DELIVERY UNCERTAIN') {
       throw new Error('Previous Telegram photo delivery is uncertain; manual review is required.');
     }
-    if (paymentProofHasToken_(found.row[col['Proof Reference']], 'TELEGRAM_MESSAGE_ID:')) {
+    if (String(found.row[col['Proof Reference']] || '').split(/[;\n]+/).some(function (part) { return String(part || '').trim().indexOf('TELEGRAM_MESSAGE_ID:') === 0; })) {
       return {
         rowNumber: found.rowNumber, columns: col, alreadyDelivered: true,
         amount: order.amount, currency: order.currency
