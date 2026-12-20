@@ -843,7 +843,7 @@ function paymentProofTrustedMoney_(value) {
 }
 
 function paymentProofHasToken_(value, token) {
-  return String(value || '').split(/[;\n]+').some(function (part) {
+  return String(value || '').split(/[;\n]+/).some(function (part) {
     return String(part || '').trim() === token;
   });
 }
