@@ -810,6 +810,270 @@ function sendTelegramPhoto_(blob, caption) {
  * private staff Telegram group. It never stores the screenshot in Google Drive.
  * A screenshot is never treated as payment confirmation.
  */
+/**
+ * Payment-proof helpers. All writes are protected by the caller's ScriptLock.
+ * A proof is eligible for a review card only after its Telegram photo is confirmed.
+ */
+function paymentProofHeaderMap_(headers, required, sheetName) {
+  const map = {};
+  const duplicates = [];
+  headers.forEach(function (value, index) {
+    const name = String(value || '').trim();
+    if (!name) return;
+    if (map[name] !== undefined) duplicates.push(name);
+    else map[name] = index;
+  });
+  const missing = required.filter(function (name) { return map[name] === undefined; });
+  if (duplicates.length || missing.length) {
+    throw new Error(sheetName + ' header validation failed. Missing: ' +
+      missing.join(', ') + '; duplicates: ' + duplicates.join(', '));
+  }
+  return map;
+}
+
+function paymentProofTrustedMoney_(value) {
+  if (typeof value === 'number') return Number.isSafeInteger(value) ? value : NaN;
+  const cleaned = String(value == null ? '' : value)
+    .replace(/,/g, '')
+    .replace(/ks|mmk|¥|ကျပ်|ယန်း/gi, '')
+    .trim();
+  if (!cleaned) return NaN;
+  const number = Number(cleaned);
+  return Number.isSafeInteger(number) ? number : NaN;
+}
+
+function paymentProofHasToken_(value, token) {
+  return String(value || '').split(/[;\n]+').some(function (part) {
+    return String(part || '').trim() === token;
+  });
+}
+
+/**
+ * Select exactly one non-terminal order for this verified Messenger PSID and
+ * validate the immutable Orders!T snapshot before using its amount/currency.
+ */
+function findActivePaymentProofOrder_(ss, psid) {
+  const sheet = ss.getSheetByName('Orders');
+  if (!sheet || sheet.getLastRow() < 2 || sheet.getLastColumn() < 20) {
+    return { matched: false, reason: 'orders_sheet_or_snapshot_unavailable' };
+  }
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn())
+    .getDisplayValues()[0].map(function (value) { return String(value || '').trim(); });
+  const col = paymentProofHeaderMap_(headers, [
+    'Order ID', 'Customer Name', 'Subtotal', 'Delivery Fee', 'Total',
+    'Order Status', 'Messenger PSID', 'Order Line Snapshot JSON'
+  ], 'Orders');
+  if (col['Order Line Snapshot JSON'] !== 19) {
+    return { matched: false, reason: 'order_snapshot_not_in_column_T' };
+  }
+
+  const lastRow = sheet.getLastRow();
+  const values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  const display = sheet.getRange(2, 1, lastRow - 1, headers.length).getDisplayValues();
+  const terminal = {
+    CONFIRMED: true, PAID: true, CANCELLED: true, CANCELED: true,
+    COMPLETED: true, DELIVERED: true, REJECTED: true, CLOSED: true,
+    REFUNDED: true
+  };
+  const active = [];
+  values.forEach(function (row, index) {
+    if (String(display[index][col['Messenger PSID']] || '').trim() !== psid) return;
+    const status = String(display[index][col['Order Status']] || '').trim().toUpperCase();
+    if (!status || terminal[status]) return;
+    active.push({ rowNumber: index + 2, values: row, display: display[index], status: status });
+  });
+  if (active.length !== 1) {
+    return {
+      matched: false,
+      reason: active.length === 0 ? 'no_active_order_for_psid' : 'multiple_active_orders_for_psid',
+      activeOrderCount: active.length
+    };
+  }
+
+  const order = active[0];
+  const orderId = String(order.display[col['Order ID']] || '').trim();
+  if (!orderId) return { matched: false, reason: 'active_order_id_missing' };
+  const idMatches = display.filter(function (row) {
+    return String(row[col['Order ID']] || '').trim() === orderId;
+  }).length;
+  if (idMatches !== 1) return { matched: false, reason: 'order_id_not_unique' };
+
+  const snapshotText = String(order.values[col['Order Line Snapshot JSON']] || '').trim();
+  if (!snapshotText) return { matched: false, reason: 'order_snapshot_missing', orderId: orderId };
+  let snapshot;
+  try { snapshot = JSON.parse(snapshotText); }
+  catch (_) { return { matched: false, reason: 'order_snapshot_invalid_json', orderId: orderId }; }
+
+  if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.lines) ||
+      snapshot.lines.length < 1 || snapshot.lines.length > 100 ||
+      (snapshot.currency !== 'Ks' && snapshot.currency !== '¥') ||
+      typeof snapshot.capturedAt !== 'string' || !snapshot.capturedAt.trim() ||
+      !snapshot.deliveryRoute || !String(snapshot.deliveryRoute.origin || '').trim() ||
+      !String(snapshot.deliveryRoute.destination || '').trim() ||
+      !String(snapshot.deliveryRoute.routeCode || '').trim() ||
+      !Number.isFinite(snapshot.deliveryRatePerKg) || snapshot.deliveryRatePerKg <= 0 ||
+      !Number.isFinite(snapshot.deliveryFee) || snapshot.deliveryFee < 0 ||
+      !Number.isSafeInteger(snapshot.goodsSubtotal) || snapshot.goodsSubtotal <= 0 ||
+      !Number.isFinite(snapshot.totalWeightKg) || snapshot.totalWeightKg <= 0 ||
+      !Number.isSafeInteger(snapshot.billableWeightKg) || snapshot.billableWeightKg <= 0 ||
+      !Number.isSafeInteger(snapshot.total) || snapshot.total <= 0) {
+    return { matched: false, reason: 'order_snapshot_invalid_shape', orderId: orderId };
+  }
+
+  let subtotal = 0;
+  let totalWeightKg = 0;
+  for (let i = 0; i < snapshot.lines.length; i++) {
+    const line = snapshot.lines[i];
+    if (!line || !String(line.sku || '').trim() ||
+        !String(line.productName || '').trim() ||
+        !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
+        !Number.isSafeInteger(line.unitPrice) || line.unitPrice <= 0 ||
+        !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0 ||
+        line.currency !== snapshot.currency || typeof line.sale !== 'boolean') {
+      return { matched: false, reason: 'order_snapshot_invalid_line', orderId: orderId };
+    }
+    subtotal += line.quantity * line.unitPrice;
+    totalWeightKg += line.quantity * line.unitWeightKg;
+  }
+  const billableWeightKg = Math.ceil(totalWeightKg);
+  const freeDelivery = snapshot.currency === '¥' &&
+    snapshot.lines.every(function (line) { return line.sale === false; }) &&
+    subtotal >= 8000;
+  const expectedDeliveryFee = freeDelivery ? 0 : billableWeightKg * snapshot.deliveryRatePerKg;
+  if (Math.abs(subtotal - snapshot.goodsSubtotal) > 0.000001 ||
+      Math.abs(totalWeightKg - snapshot.totalWeightKg) > 0.000001 ||
+      billableWeightKg !== snapshot.billableWeightKg ||
+      Math.abs(expectedDeliveryFee - snapshot.deliveryFee) > 0.000001 ||
+      Math.abs(subtotal + expectedDeliveryFee - snapshot.total) > 0.000001) {
+    return { matched: false, reason: 'order_snapshot_totals_invalid', orderId: orderId };
+  }
+
+  if (paymentProofTrustedMoney_(order.display[col['Subtotal']]) !== snapshot.goodsSubtotal ||
+      paymentProofTrustedMoney_(order.display[col['Delivery Fee']]) !== snapshot.deliveryFee ||
+      paymentProofTrustedMoney_(order.display[col['Total']]) !== snapshot.total) {
+    return { matched: false, reason: 'order_sheet_totals_mismatch', orderId: orderId };
+  }
+
+  return {
+    matched: true,
+    orderId: orderId,
+    customerName: String(order.display[col['Customer Name']] || '').trim(),
+    orderRowNumber: order.rowNumber,
+    currency: snapshot.currency,
+    amount: snapshot.total,
+    snapshot: snapshot
+  };
+}
+
+/**
+ * Finds one existing pending payment or creates one durable, not-yet-notifiable
+ * payment row. The inbound Meta message ID is stored before photo delivery so
+ * retries cannot create duplicate rows.
+ */
+function preparePaymentProofRow_(sheet, headers, order, messageId) {
+  const required = [
+    'Payment ID', 'Order ID', 'Amount', 'Currency', 'Payment Method',
+    'Proof Reference', 'Payment Status', 'Verified By', 'Verified At',
+    'Notification Sent', 'Notified At', 'Invoice Status',
+    'Invoice File Key', 'Invoice Sent At', 'Invoice Error', 'Meta Message ID'
+  ];
+  const col = paymentProofHeaderMap_(headers, required, 'Payments');
+  const lastRow = sheet.getLastRow();
+  const rows = lastRow >= 2
+    ? sheet.getRange(2, 1, lastRow - 1, headers.length).getDisplayValues()
+    : [];
+  const marker = 'META_MESSAGE_ID:' + messageId;
+  const matchingMarker = [];
+  const orderRows = [];
+
+  rows.forEach(function (row, index) {
+    const rowOrderId = String(row[col['Order ID']] || '').trim();
+    const reference = String(row[col['Proof Reference']] || '');
+    if (paymentProofHasToken_(reference, marker)) {
+      matchingMarker.push({ rowNumber: index + 2, row: row });
+    }
+    if (rowOrderId === order.orderId) {
+      orderRows.push({ rowNumber: index + 2, row: row });
+    }
+  });
+
+  if (matchingMarker.length > 1) throw new Error('Meta message ID is already linked to multiple Payments rows.');
+  if (matchingMarker.length === 1) {
+    const found = matchingMarker[0];
+    if (String(found.row[col['Order ID']] || '').trim() !== order.orderId) {
+      throw new Error('Meta message ID is linked to a different Order ID.');
+    }
+    const status = String(found.row[col['Payment Status']] || '').trim().toUpperCase();
+    if (status === 'PROOF DELIVERY UNCERTAIN') {
+      throw new Error('Previous Telegram photo delivery is uncertain; manual review is required.');
+    }
+    if (paymentProofHasToken_(found.row[col['Proof Reference']], 'TELEGRAM_MESSAGE_ID:')) {
+      return {
+        rowNumber: found.rowNumber, columns: col, alreadyDelivered: true,
+        amount: order.amount, currency: order.currency
+      };
+    }
+    return {
+      rowNumber: found.rowNumber, columns: col, alreadyDelivered: false,
+      amount: order.amount, currency: order.currency
+    };
+  }
+
+  const pendingStatuses = ['PENDING', 'PENDING VERIFICATION', 'AWAITING VERIFICATION'];
+  const pending = orderRows.filter(function (entry) {
+    return pendingStatuses.indexOf(String(entry.row[col['Payment Status']] || '').trim().toUpperCase()) >= 0;
+  });
+  const paid = orderRows.filter(function (entry) {
+    return String(entry.row[col['Payment Status']] || '').trim().toUpperCase() === 'PAID';
+  });
+  const unresolvedProof = orderRows.filter(function (entry) {
+    return ['PROOF DELIVERY PENDING', 'PROOF DELIVERY UNCERTAIN'].indexOf(
+      String(entry.row[col['Payment Status']] || '').trim().toUpperCase()
+    ) >= 0;
+  });
+  if (paid.length) throw new Error('This Order ID already has a Paid payment record.');
+  if (unresolvedProof.length) throw new Error('This order has an unresolved earlier proof-delivery attempt.');
+  if (pending.length > 1) throw new Error('Multiple pending Payments rows exist for this Order ID.');
+
+  if (pending.length === 1) {
+    const existing = pending[0];
+    if (paymentProofTrustedMoney_(existing.row[col['Amount']]) !== order.amount ||
+        String(existing.row[col['Currency']] || '').trim() !== order.currency) {
+      throw new Error('Existing pending payment amount/currency does not match the immutable order snapshot.');
+    }
+    const oldReference = String(existing.row[col['Proof Reference']] || '').trim();
+    const newReference = paymentProofHasToken_(oldReference, marker)
+      ? oldReference : (oldReference ? oldReference + '\n' + marker : marker);
+    sheet.getRange(existing.rowNumber, col['Proof Reference'] + 1).setValue(newReference);
+    if (!String(existing.row[col['Payment Method']] || '').trim()) {
+      sheet.getRange(existing.rowNumber, col['Payment Method'] + 1)
+        .setValue('Customer screenshot submitted; method unverified');
+    }
+    return {
+      rowNumber: existing.rowNumber, columns: col, alreadyDelivered: false,
+      amount: order.amount, currency: order.currency
+    };
+  }
+
+  const paymentId = 'PAY-' + Utilities.getUuid().replace(/-/g, '');
+  if (rows.some(function (row) { return String(row[col['Payment ID']] || '').trim() === paymentId; })) {
+    throw new Error('Generated Payment ID collision; no row was created.');
+  }
+  const newRow = new Array(headers.length).fill('');
+  newRow[col['Payment ID']] = paymentId;
+  newRow[col['Order ID']] = order.orderId;
+  newRow[col['Amount']] = order.amount;
+  newRow[col['Currency']] = order.currency;
+  newRow[col['Payment Method']] = 'Customer screenshot submitted; method unverified';
+  newRow[col['Proof Reference']] = marker;
+  newRow[col['Payment Status']] = 'PROOF DELIVERY PENDING';
+  sheet.getRange(lastRow + 1, 1, 1, headers.length).setValues([newRow]);
+  return {
+    rowNumber: lastRow + 1, columns: col, alreadyDelivered: false,
+    amount: order.amount, currency: order.currency, created: true
+  };
+}
+
 function handleMetaPaymentProof_(payload) {
   const props = PropertiesService.getScriptProperties();
   const expectedSecret = props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET');
@@ -837,10 +1101,7 @@ function handleMetaPaymentProof_(payload) {
     if (prior && prior !== 'FAILED_RETRYABLE') {
       if (prior === 'DELIVERY_UNCERTAIN' || prior === 'STORED_TELEGRAM_FAILED') {
         return {
-          success: false,
-          duplicate: true,
-          status: prior,
-          manualReviewRequired: true,
+          success: false, duplicate: true, status: prior, manualReviewRequired: true,
           message: 'Telegram delivery outcome is uncertain; do not resend automatically.'
         };
       }
@@ -851,66 +1112,47 @@ function handleMetaPaymentProof_(payload) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     if (!ss) throw new Error('The active Production spreadsheet is unavailable.');
 
-    // Match only when PSID -> one Order ID -> one pending Payments row is unique.
-    let orderId = '';
-    let customerName = '';
+    let order = { matched: false, reason: 'order_not_matched' };
     let pendingPayment = null;
-    const paymentSheet = ss.getSheetByName('Payments');
     let proofCell = null;
     let amountText = '';
     let currencyText = '';
+    let orderId = '';
+    let customerName = '';
 
-    const orderSheet = ss.getSheetByName('Orders');
-    if (orderSheet && orderSheet.getLastRow() >= 2 && orderSheet.getLastColumn() > 0) {
-      const orderHeaders = orderSheet.getRange(1, 1, 1, orderSheet.getLastColumn())
-        .getDisplayValues()[0].map(function (x) { return String(x).trim(); });
-      const oi = {};
-      orderHeaders.forEach(function (h, i) { oi[h] = i; });
-      if (oi['Messenger PSID'] !== undefined && oi['Order ID'] !== undefined) {
-        const orderRows = orderSheet.getRange(2, 1, orderSheet.getLastRow() - 1, orderHeaders.length).getDisplayValues();
-        const orderMatches = [];
-        orderRows.forEach(function (row, i) {
-          if (String(row[oi['Messenger PSID']] || '').trim() === psid) {
-            orderMatches.push({ rowNumber: i + 2, row: row });
-          }
-        });
-        if (orderMatches.length === 1) {
-          const order = orderMatches[0];
-          orderId = String(order.row[oi['Order ID']] || '').trim();
-          customerName = oi['Customer Name'] === undefined ? '' : String(order.row[oi['Customer Name']] || '').trim();
-        }
+    try {
+      order = findActivePaymentProofOrder_(ss, psid);
+      if (order.matched) {
+        orderId = order.orderId;
+        customerName = order.customerName;
+        amountText = String(order.amount);
+        currencyText = order.currency;
+        const paymentSheet = ss.getSheetByName('Payments');
+        if (!paymentSheet) throw new Error('Payments sheet is missing.');
+        const paymentHeaders = paymentSheet.getRange(1, 1, 1, paymentSheet.getLastColumn())
+          .getDisplayValues()[0].map(function (value) { return String(value || '').trim(); });
+        pendingPayment = preparePaymentProofRow_(paymentSheet, paymentHeaders, order, messageId);
+        proofCell = paymentSheet.getRange(pendingPayment.rowNumber,
+          pendingPayment.columns['Proof Reference'] + 1);
       }
+    } catch (matchError) {
+      Logger.log('Payment proof could not be linked automatically: ' +
+        String(matchError.message || matchError));
+      pendingPayment = null;
+      proofCell = null;
     }
 
-    if (orderId && paymentSheet && paymentSheet.getLastRow() >= 2 && paymentSheet.getLastColumn() > 0) {
-      const paymentHeaders = paymentSheet.getRange(1, 1, 1, paymentSheet.getLastColumn())
-        .getDisplayValues()[0].map(function (x) { return String(x).trim(); });
-      const pi = {};
-      paymentHeaders.forEach(function (h, i) { pi[h] = i; });
-      if (pi['Order ID'] !== undefined && pi['Payment Status'] !== undefined && pi['Proof Reference'] !== undefined) {
-        const paymentRows = paymentSheet.getRange(2, 1, paymentSheet.getLastRow() - 1, paymentHeaders.length).getDisplayValues();
-        const pending = [];
-        paymentRows.forEach(function (row, i) {
-          const sameOrder = String(row[pi['Order ID']] || '').trim() === orderId;
-          const status = String(row[pi['Payment Status']] || '').trim().toUpperCase();
-          if (sameOrder && ['PENDING', 'PENDING VERIFICATION', 'AWAITING VERIFICATION'].indexOf(status) >= 0) {
-            pending.push({ rowNumber: i + 2, row: row, columns: pi });
-          }
-        });
-        if (pending.length === 1) {
-          pendingPayment = pending[0];
-          proofCell = paymentSheet.getRange(pendingPayment.rowNumber, pi['Proof Reference'] + 1);
-          amountText = pi['Amount'] === undefined ? '' : String(pendingPayment.row[pi['Amount']] || '').trim();
-          currencyText = pi['Currency'] === undefined ? '' : String(pendingPayment.row[pi['Currency']] || '').trim();
-        }
-      }
+    if (pendingPayment && pendingPayment.alreadyDelivered) {
+      props.setProperty(dedupeKey, 'SENT');
+      return {
+        success: true, duplicate: true, status: 'SENT', telegramSent: true,
+        paymentRowLinked: true, orderId: orderId, alreadyDelivered: true
+      };
     }
 
     // Download only into memory, validate, then forward directly to Telegram.
     const imageResponse = UrlFetchApp.fetch(imageUrl, {
-      method: 'get',
-      followRedirects: true,
-      muteHttpExceptions: true
+      method: 'get', followRedirects: true, muteHttpExceptions: true
     });
     const httpCode = imageResponse.getResponseCode();
     if (httpCode !== 200) throw new Error('Meta image download failed. HTTP ' + httpCode);
@@ -923,7 +1165,6 @@ function handleMetaPaymentProof_(payload) {
     }
     const contentLength = Number(responseHeaders['Content-Length'] || responseHeaders['content-length'] || 0);
     if (contentLength > 10 * 1024 * 1024) throw new Error('Payment screenshot exceeds Telegram photo size limit.');
-
     const blob = imageResponse.getBlob();
     const bytes = blob.getBytes();
     if (!bytes || !bytes.length || bytes.length > 10 * 1024 * 1024) {
@@ -933,12 +1174,13 @@ function handleMetaPaymentProof_(payload) {
     const caption = '💳 PAYMENT PROOF RECEIVED' +
       '\nOrder ID: ' + (orderId || 'UNMATCHED - STAFF REVIEW REQUIRED') +
       (customerName ? '\nCustomer: ' + customerName : '') +
-      (amountText ? '\nAmount: ' + amountText + (currencyText ? ' ' + currencyText : '') : '') +
+      (amountText ? '\nExpected Amount: ' + amountText + (currencyText ? ' ' + currencyText : '') : '') +
       '\nMessenger PSID ending: ****' + psid.slice(-4) +
       '\nPayment row matched: ' + (pendingPayment ? 'Yes' : 'No, manual matching required') +
       '\nStatus: Awaiting staff verification. Screenshot alone is not payment confirmation.';
 
     let telegramMessageId = '';
+    let telegramDelivered = false;
     try {
       const sent = sendTelegramPhoto_(blob, caption);
       telegramMessageId = String(sent && sent.message_id || '');
@@ -947,10 +1189,23 @@ function handleMetaPaymentProof_(payload) {
         uncertain.deliveryUncertain = true;
         throw uncertain;
       }
-      props.setProperty(dedupeKey, 'SENT');
+      telegramDelivered = true;
     } catch (telegramError) {
       const uncertain = telegramError && telegramError.deliveryUncertain === true;
       props.setProperty(dedupeKey, uncertain ? 'DELIVERY_UNCERTAIN' : 'FAILED_RETRYABLE');
+      if (pendingPayment && !uncertain) {
+        try {
+          const statusCell = pendingPayment.columns['Payment Status'] + 1;
+          ss.getSheetByName('Payments').getRange(pendingPayment.rowNumber, statusCell)
+            .setValue('PROOF DELIVERY PENDING');
+        } catch (_) {}
+      }
+      if (pendingPayment && uncertain) {
+        try {
+          ss.getSheetByName('Payments').getRange(pendingPayment.rowNumber,
+            pendingPayment.columns['Payment Status'] + 1).setValue('PROOF DELIVERY UNCERTAIN');
+        } catch (_) {}
+      }
       try {
         sendStaffTelegram_(
           '⚠️ PAYMENT PROOF PHOTO WAS NOT CONFIRMED IN TELEGRAM' +
@@ -968,29 +1223,40 @@ function handleMetaPaymentProof_(payload) {
       try {
         const oldReference = String(proofCell.getDisplayValue() || '').trim();
         const telegramReference = 'TELEGRAM_MESSAGE_ID:' + telegramMessageId;
-        if (oldReference.split(/[;\n]+/).indexOf(telegramReference) < 0) {
+        if (!paymentProofHasToken_(oldReference, telegramReference)) {
           proofCell.setValue(oldReference ? oldReference + '\n' + telegramReference : telegramReference);
         }
+        const paymentSheet = ss.getSheetByName('Payments');
+        const statusCell = paymentSheet.getRange(pendingPayment.rowNumber,
+          pendingPayment.columns['Payment Status'] + 1);
+        const currentStatus = String(statusCell.getDisplayValue() || '').trim().toUpperCase();
+        if (currentStatus === 'PROOF DELIVERY PENDING') statusCell.setValue('PENDING VERIFICATION');
+        SpreadsheetApp.flush();
         paymentRowLinked = true;
       } catch (linkError) {
-        Logger.log('Telegram photo delivered, but Payment Proof Reference could not be updated: ' +
+        props.setProperty(dedupeKey, 'DELIVERY_UNCERTAIN');
+        Logger.log('Telegram photo delivered, but Payment row could not be updated: ' +
           String(linkError.message || linkError));
         try {
-          sendStaffTelegram_('⚠️ PAYMENT PROOF PHOTO WAS DELIVERED, BUT THE PAYMENT ROW REFERENCE COULD NOT BE UPDATED.' +
+          sendStaffTelegram_('⚠️ PAYMENT PROOF PHOTO WAS DELIVERED, BUT THE PAYMENT ROW COULD NOT BE UPDATED.' +
             '\nOrder ID: ' + (orderId || 'UNMATCHED') +
             '\nTelegram message ID: ' + telegramMessageId +
             '\nPlease match it manually. No Google Drive copy was saved.');
         } catch (_) {}
+        return {
+          success: false, telegramSent: true, paymentRowLinked: false,
+          manualReviewRequired: true, orderId: orderId || null
+        };
       }
     }
 
+    props.setProperty(dedupeKey, 'SENT');
     return {
-      success: true,
-      proofSavedToDrive: false,
-      telegramSent: true,
-      paymentRowLinked: paymentRowLinked,
-      orderId: orderId || null,
-      telegramMessageId: telegramMessageId
+      success: true, proofSavedToDrive: false, telegramSent: telegramDelivered,
+      paymentRowLinked: paymentRowLinked, orderId: orderId || null,
+      telegramMessageId: telegramMessageId,
+      paymentStatus: paymentRowLinked ? 'PENDING VERIFICATION' : null,
+      matchReason: order.matched ? null : order.reason
     };
   } catch (error) {
     if (props.getProperty(dedupeKey) === 'PROCESSING') {
@@ -1003,10 +1269,6 @@ function handleMetaPaymentProof_(payload) {
   }
 }
 
-/**
- * Receives Meta-verified inbound Messenger activity from the Cloudflare Worker.
- * Only exact Messenger PSID matches are updated. Message text is never stored.
- */
 function handleMetaMessengerActivity_(payload) {
   const props = PropertiesService.getScriptProperties();
   const expectedSecret = props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET');
