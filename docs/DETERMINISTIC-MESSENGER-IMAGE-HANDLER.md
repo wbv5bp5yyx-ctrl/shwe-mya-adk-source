@@ -10,7 +10,8 @@
 - The live trace for the product-image request showed Product Inquiry and the correct product row, but no `send_product_image` HTTP tool call. This points to the model not invoking the tool, rather than a confirmed Worker rejection.
 - The existing Cloudflare Worker remains the protected image-delivery boundary. Its sender path validates signed Page activity, the 24-hour messaging window, `pages_messaging` permission, and duplicate delivery markers. Keep these checks; do not bypass them.
 - The GitHub repository is a partial ADK v2 reconstruction, not a runnable or production-linked replacement. It currently has no `agent.json`, no lockfile, no completed Google Sheets adapters, and no complete implementation of the 13 production playbooks.
-- An existing Botpress development copy is already present: **Shwe & Mya Development Assistant** (`21932bcb-7f8b-4731-bc72-358e1c3d9e0a`). Its Messenger and Google Sheets integrations were previously recorded as `needs_setup`; it must be configured with a test Facebook Page and test spreadsheet before live development validation.
+- An existing Botpress development copy is already present: **Shwe & Mya Development Assistant** (`21932bcb-7f8b-4731-bc72-358e1c3d9e0a`). Its current read-only channel inventory reports Messenger as `configured_but_disabled` (draft intent enabled; published definition unavailable). This does not prove that a test Facebook Page is connected or that the channel is ready to receive test messages. Do not enable it until the test Page connection is confirmed.
+- The development copy's tool inventory includes Google Sheets and Messenger integration actions. Tool presence alone does not prove that OAuth, spreadsheet selection, or Page configuration is complete.
 - The workspace bot quota was previously recorded as full. Do not create another bot.
 
 ## 2. ADK capability confirmed from official documentation
@@ -56,10 +57,10 @@ Until the development validation gates pass and production deployment is separat
 
 ## 5. Immediate blockers / next steps
 
-- Confirm the existing development bot can be configured with a **test** Facebook Page and a **test** spreadsheet.
+- Confirm the existing development bot can be configured with a **test** Facebook Page and a **test** spreadsheet. Its Messenger channel currently reports `configured_but_disabled`; no enablement or live test was performed.
 - Establish a phone-accessible, supported ADK CLI/Dev Console workflow for this repository. The current repository has not been linked or built, and the existing user workflow is iPhone-first.
 - Pin the ADK runtime and TypeScript versions and add a lockfile before typechecking or building.
 - Confirm the actual Messenger channel identifier and inspect a redacted inbound message tag shape on the development bot before writing the handler.
 - Implement and validate the handler and direct Action only against development resources.
 
-**Current conclusion:** A deterministic ADK implementation is technically supported. The remaining blocker is not the absence of an event/message handler feature; it is the incomplete ADK project, unconfigured development integrations, unverified Messenger message-tag mapping, and the risk of replacing the current production agent with a partial reconstruction.
+**Current conclusion:** A deterministic ADK implementation is technically supported. The remaining blocker is not the absence of an event/message handler feature; it is the incomplete ADK project, development integration readiness, unverified Messenger message-tag mapping, and the risk of replacing the current production agent with a partial reconstruction.
