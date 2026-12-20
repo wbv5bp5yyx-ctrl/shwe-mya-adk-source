@@ -1007,7 +1007,14 @@ function preparePaymentProofRow_(sheet, headers, order, messageId) {
     if (status === 'PROOF DELIVERY UNCERTAIN') {
       throw new Error('Previous Telegram photo delivery is uncertain; manual review is required.');
     }
-    if (String(found.row[col['Proof Reference']] || '').split(/[;\n]+/).some(function (part) { return String(part || '').trim().indexOf('TELEGRAM_MESSAGE_ID:') === 0; })) {
+    const hasTelegramReference = String(found.row[col['Proof Reference']] || '')
+      .split(/[;\n]+/).some(function (part) {
+        return String(part || '').trim().indexOf('TELEGRAM_MESSAGE_ID:') === 0;
+      });
+    if ((status === 'PAID' || status === 'REJECTED') && !hasTelegramReference) {
+      throw new Error('The matching payment is already terminal and has no confirmed Telegram proof reference.');
+    }
+    if (hasTelegramReference) {
       return {
         rowNumber: found.rowNumber, columns: col, alreadyDelivered: true,
         amount: order.amount, currency: order.currency
