@@ -5,7 +5,7 @@ This branch contains the proposed source changes for automatic Order IDs, Telegr
 ## Files in this branch
 
 - `apps-script/Code.gs` — automatic Order ID generation, Telegram packing callback routing, domestic invoice validation, and domestic payment-proof matching.
-- `apps-script/Packing.gs` — new staff packing-size callback, exact H:I delivery-rate lookup, Letter Pack checks, quote relay, and read-only preflight.
+- `apps-script/Packing.gs` — new staff packing-size callback, exact H+I+J+J delivery-rate lookup, Letter Pack checks, quote relay, and read-only preflight.
 - `apps-script/Invoice.gs` — invoice integration; existing payment-confirmed invoice gate is preserved.
 - `workers/shwe-mya-invoice/worker.js` — proposed Worker additions for Messenger delivery of the staff-approved order total and packing type on the final invoice.
 
