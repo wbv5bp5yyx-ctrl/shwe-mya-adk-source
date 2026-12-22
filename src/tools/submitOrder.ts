@@ -1,6 +1,6 @@
 import { Autonomous, configuration, z } from '@botpress/runtime'
 import { createBotpressGoogleSheetsReaders } from '../adapters/botpressGoogleSheets'
-import { createBotpressGoogleSheetsTransactions } from '../adapters/botpressGoogleSheetsTransactions'
+import { createBotpressGoogleSheetsTransactions, readProductionOrdersHeaders } from '../adapters/botpressGoogleSheetsTransactions'
 import { toCustomerProductCard } from '../domain/customer-product'
 import { createDomesticOrderSnapshot, createOrderSnapshot, type OrderSnapshotLine } from '../domain/order-snapshot'
 import { appendPendingOrder } from '../services/pendingOrder'
@@ -182,6 +182,23 @@ export default new Autonomous.Tool({
       products: record.products,
       quantities: record.quantities,
     })
+    const requiredHeaders = [
+      'Order ID', 'Customer ID', 'Customer Name', 'Telegram/User ID', 'Products',
+      'Quantity', 'Subtotal', 'Delivery Fee', 'Total', 'Address', 'Order Status',
+      'Created At', 'Notification Sent', 'Notified At', 'Phone Number',
+      'Preferred Delivery Date', 'Preferred Delivery Time', 'Messenger PSID',
+      'Last Customer At', 'Order Line Snapshot JSON',
+    ]
+    let liveHeaders: string[] | null
+    try {
+      liveHeaders = await readProductionOrdersHeaders(configuration.productSpreadsheetId)
+    } catch {
+      return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'orders_header_read_failed' }
+    }
+    if (!liveHeaders || liveHeaders.length !== 20 || liveHeaders.some((value, index) => value !== requiredHeaders[index])) {
+      return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'orders_header_schema_mismatch' }
+    }
+
     const stores = createBotpressGoogleSheetsTransactions({
       spreadsheetId: configuration.productSpreadsheetId,
       ordersSheetName: 'Orders',
