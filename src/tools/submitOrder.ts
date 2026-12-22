@@ -3,6 +3,7 @@ import { createBotpressGoogleSheetsReaders } from '../adapters/botpressGoogleShe
 import { createBotpressGoogleSheetsTransactions, readProductionOrdersHeaders } from '../adapters/botpressGoogleSheetsTransactions'
 import { toCustomerProductCard } from '../domain/customer-product'
 import { createDomesticOrderSnapshot, createOrderSnapshot, type OrderSnapshotLine } from '../domain/order-snapshot'
+import { normalizeExpiryDate } from '../domain/catalog'
 import { appendPendingOrder } from '../services/pendingOrder'
 import { quoteBasketWithDelivery } from '../services/deliveryQuote'
 
@@ -85,6 +86,10 @@ export function createSubmitOrderTool(context: { conversationId: string; confirm
       if (row.weightKg === null || !Number.isFinite(row.weightKg) || row.weightKg <= 0) {
         return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'product_weight_unverified' }
       }
+      const normalizedExpiry = row.expiryDate.trim() ? normalizeExpiryDate(row.expiryDate) : null
+      if (row.expiryDate.trim() && !normalizedExpiry) {
+        return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'expiry_date_unverified' }
+      }
       lines.push({
         sku: row.sku,
         productName: row.name,
@@ -94,7 +99,7 @@ export function createSubmitOrderTool(context: { conversationId: string; confirm
         unitPrice: projected.product.retailPrice,
         currency: projected.product.currency,
         unitWeightKg: row.weightKg,
-        expiryDate: row.expiryDate,
+        expiryDate: normalizedExpiry?.iso ?? '',
         sale: false,
         priceSource: 'retail_price',
       })
