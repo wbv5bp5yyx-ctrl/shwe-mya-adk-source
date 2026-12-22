@@ -389,7 +389,8 @@ const configs = [
   {
     name: 'Orders',
     required: [
-      'Order ID', 'Customer Name', 'Products', 'Total'
+      'Order ID', 'Customer Name', 'Products', 'Total',
+      'Order Line Snapshot JSON'
     ],
     fields: [
       'Order ID', 'Customer ID', 'Customer Name',
@@ -1836,16 +1837,17 @@ if (!/^\d+$/.test(invokingUserId) ||
   return;
 }
 
-// 3. Button Data စစ်ပါ
+// 3. Validate either the existing payment callback or the new packing callback.
+const packingMatch = callbackData.match(/^pack:([A-Za-z0-9_-]{1,80}):(60|80|100|120|140|160|170|LP-LIGHT|LP-PLUS)$/);
 const match = callbackData.match(/^pay:([CR]):(.+)$/);
 
-if (!match) {
-Logger.log('Invalid payment callback data.');
-return;
+if (!match && !packingMatch) {
+  Logger.log('Invalid payment or packing callback data.');
+  return;
 }
 
-const action = match[1];
-const paymentId = match[2];
+const action = match ? match[1] : '';
+const paymentId = match ? match[2] : '';
 
 // 4. တစ်ချိန်တည်းမှာ နှစ်ယောက်နှိပ်တာကို ကာကွယ်ပါ
 const lock = LockService.getScriptLock();
@@ -1860,12 +1862,19 @@ return;
 
 try {
 const ss = SpreadsheetApp.getActiveSpreadsheet();
-const paymentSheet = ss.getSheetByName('Payments');
-const orderSheet = ss.getSheetByName('Orders');
+const orderSheet = ss && ss.getSheetByName('Orders');
 
-if (!paymentSheet || !orderSheet) {
-  throw new Error('Orders or Payments sheet is missing.');
+if (!orderSheet) throw new Error('Orders sheet is missing.');
+
+if (packingMatch) {
+  const packingOption = packingOptionByCode_(packingMatch[2]);
+  if (!packingOption) throw new Error('Unknown packing option.');
+  handlePackingSelectionLocked_(callback, packingMatch[1], packingOption);
+  return;
 }
+
+const paymentSheet = ss.getSheetByName('Payments');
+if (!paymentSheet) throw new Error('Payments sheet is missing.');
 
 // 5. Column Header များကို ရှာပါ
 const paymentHeaders = paymentSheet
