@@ -13,7 +13,7 @@ export default new Autonomous.Tool({
     retryAllowed: z.boolean(),
   }),
   handler: async ({ sku, psid }) => {
-    const key = secrets.BOTPRESS_IMAGE_API_KEY
+    const key = secrets.IMAGE_API_KEY
     const base = configuration.invoiceWorkerBaseUrl
     if (!key || !base) {
       return { success: false, status: 'not_configured' as const, retryAllowed: false }
