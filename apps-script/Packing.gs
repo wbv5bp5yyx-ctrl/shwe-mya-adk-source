@@ -313,7 +313,10 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
   const option=packingOptionByLabel_(snapshot.packingType);
   const origin=String(snapshot.deliveryRoute && snapshot.deliveryRoute.origin || '').trim();
   const destination=String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
-  if (!option || !origin || !destination) return {success:false,authorized:false,reason:'packing_route_missing'};
+  if (!option || !isCanonicalJapanesePrefecture_(origin) ||
+      !isCanonicalJapanesePrefecture_(destination)) {
+    return {success:false,authorized:false,reason:'packing_route_missing_or_noncanonical'};
+  }
   const rates=ss.getSheetByName('Delivery Rate');
   if (!rates) return {success:false,authorized:false,reason:'delivery_rate_sheet_missing'};
   let verifiedFee;
