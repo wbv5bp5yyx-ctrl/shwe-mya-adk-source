@@ -163,68 +163,69 @@ function weight(lines: OrderSnapshotLine[]): number {
 /** Strictly parses and recomputes either supported immutable snapshot version. */
 export function parseOrderSnapshot(json: string): OrderSnapshot | null {
   try {
-    const value = JSON.parse(json) as Record<string, unknown>
-    if (!Array.isArray(value.lines) || value.lines.length === 0 ||
-        (value.currency !== 'Ks' && value.currency !== '¥') ||
-        typeof value.goodsSubtotal !== 'number' || !Number.isFinite(value.goodsSubtotal) ||
-        typeof value.totalWeightKg !== 'number' || !Number.isFinite(value.totalWeightKg) ||
-        typeof value.billableWeightKg !== 'number' || !Number.isFinite(value.billableWeightKg) ||
-        typeof value.deliveryFee !== 'number' || !Number.isFinite(value.deliveryFee) || value.deliveryFee < 0 ||
-        typeof value.total !== 'number' || !Number.isFinite(value.total) ||
-        typeof value.capturedAt !== 'string' || !value.capturedAt.trim()) return null
+    const raw = JSON.parse(json) as Record<string, unknown>
+    if (!Array.isArray(raw.lines) || raw.lines.length === 0 ||
+        (raw.currency !== 'Ks' && raw.currency !== '¥') ||
+        typeof raw.goodsSubtotal !== 'number' || !Number.isFinite(raw.goodsSubtotal) ||
+        typeof raw.totalWeightKg !== 'number' || !Number.isFinite(raw.totalWeightKg) ||
+        typeof raw.billableWeightKg !== 'number' || !Number.isFinite(raw.billableWeightKg) ||
+        typeof raw.deliveryFee !== 'number' || !Number.isFinite(raw.deliveryFee) || raw.deliveryFee < 0 ||
+        typeof raw.total !== 'number' || !Number.isFinite(raw.total) ||
+        typeof raw.capturedAt !== 'string' || !raw.capturedAt.trim()) return null
 
-    const lines = value.lines as OrderSnapshotLine[]
-    const currency = value.currency as Currency
+    const lines = raw.lines as OrderSnapshotLine[]
+    const currency = raw.currency as Currency
     if (!validLines(lines, currency)) return null
     const computedSubtotal = subtotal(lines)
     const computedWeight = weight(lines)
-    if (Math.abs(computedSubtotal - value.goodsSubtotal) > 0.000001 ||
-        Math.abs(computedWeight - value.totalWeightKg) > 0.000001 ||
-        Math.ceil(computedWeight) !== value.billableWeightKg) return null
+    if (Math.abs(computedSubtotal - raw.goodsSubtotal) > 0.000001 ||
+        Math.abs(computedWeight - raw.totalWeightKg) > 0.000001 ||
+        Math.ceil(computedWeight) !== raw.billableWeightKg) return null
 
-    if (value.version === 1 && value.deliveryMode === 'JP_MYANMAR_PER_KG') {
-      if (typeof value.deliveryRatePerKg !== 'number' || !Number.isFinite(value.deliveryRatePerKg) ||
-          value.deliveryRatePerKg <= 0 || !value.deliveryRoute ||
-          typeof value.deliveryRoute.origin !== 'string' || !value.deliveryRoute.origin.trim() ||
-          typeof value.deliveryRoute.destination !== 'string' || !value.deliveryRoute.destination.trim() ||
-          typeof value.deliveryRoute.routeCode !== 'string' || !value.deliveryRoute.routeCode.trim()) return null
+    if (raw.version === 1 && raw.deliveryMode === 'JP_MYANMAR_PER_KG') {
+      const route = raw.deliveryRoute as Record<string, unknown> | undefined
+      const rate = raw.deliveryRatePerKg
+      if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0 ||
+          !route || typeof route.origin !== 'string' || !route.origin.trim() ||
+          typeof route.destination !== 'string' || !route.destination.trim() ||
+          typeof route.routeCode !== 'string' || !route.routeCode.trim()) return null
       const free = currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
-      const expectedFee = free ? 0 : Number(value.billableWeightKg) * Number(value.deliveryRatePerKg)
-      if (Math.abs(expectedFee - Number(value.deliveryFee)) > 0.000001 ||
-          Math.abs(computedSubtotal + expectedFee - Number(value.total)) > 0.000001) return null
-      return value as unknown as OrderSnapshotV1
+      const expectedFee = free ? 0 : raw.billableWeightKg * rate
+      if (Math.abs(expectedFee - raw.deliveryFee) > 0.000001 ||
+          Math.abs(computedSubtotal + expectedFee - raw.total) > 0.000001) return null
+      return raw as unknown as OrderSnapshotV1
     }
 
-    if (value.version === 2 && value.deliveryMode === 'JP_DOMESTIC_SIZE') {
-      const route = value.deliveryRoute as OrderSnapshotV2['deliveryRoute'] | undefined
-      if (typeof value.destinationPrefecture !== 'string' || !value.destinationPrefecture.trim() ||
-          typeof value.destinationCity !== 'string' || !value.destinationCity.trim() ||
+    if (raw.version === 2 && raw.deliveryMode === 'JP_DOMESTIC_SIZE') {
+      const route = raw.deliveryRoute as Record<string, unknown> | undefined
+      if (typeof raw.destinationPrefecture !== 'string' || !raw.destinationPrefecture.trim() ||
+          typeof raw.destinationCity !== 'string' || !raw.destinationCity.trim() ||
           !route || typeof route.origin !== 'string' || !route.origin.trim() ||
-          typeof route.destination !== 'string' || route.destination !== value.destinationPrefecture ||
-          typeof route.destinationCity !== 'string' || route.destinationCity !== value.destinationCity ||
+          route.destination !== raw.destinationPrefecture ||
+          route.destinationCity !== raw.destinationCity ||
           typeof route.routeCode !== 'string' || !route.routeCode.trim() ||
-          typeof value.packingType !== 'string') return null
+          typeof raw.packingType !== 'string') return null
 
-      const packingSelected = value.packingType.trim().length > 0
+      const packingSelected = raw.packingType.trim().length > 0
       if (!packingSelected) {
         if (route.origin !== 'PENDING_STAFF_SELECTION' ||
             route.routeCode !== 'JP-DOMESTIC-SIZE-PENDING' ||
-            value.deliveryFee !== 0 || Math.abs(value.total - computedSubtotal) > 0.000001) return null
+            raw.deliveryFee !== 0 || Math.abs(raw.total - computedSubtotal) > 0.000001) return null
       } else {
-        if (!Number.isFinite(value.baseDeliveryFee) || Number(value.baseDeliveryFee) <= 0 ||
-            typeof value.freeDelivery !== 'boolean' ||
-            typeof value.packingSelectedAt !== 'string' || !value.packingSelectedAt.trim() ||
-            route.origin === 'PENDING_STAFF_SELECTION' ||
-            route.routeCode !== 'JP-DOMESTIC-SIZE') return null
-        const freeAllowed = value.currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
-        if (value.freeDelivery && !freeAllowed) return null
-        if (lines.some(line => line.sale ? line.priceSource !== 'staff_confirmed_sale' : line.priceSource !== 'retail_price')) return null
-        if (lines.some(line => line.sale ? line.priceSource !== 'staff_confirmed_sale' : line.priceSource !== 'retail_price')) return null
-        const expectedFee = value.freeDelivery ? 0 : Number(value.baseDeliveryFee)
-        if (Math.abs(expectedFee - value.deliveryFee) > 0.000001 ||
-            Math.abs(computedSubtotal + expectedFee - value.total) > 0.000001) return null
+        if (typeof raw.baseDeliveryFee !== 'number' || !Number.isFinite(raw.baseDeliveryFee) ||
+            raw.baseDeliveryFee <= 0 || typeof raw.freeDelivery !== 'boolean' ||
+            typeof raw.packingSelectedAt !== 'string' || !raw.packingSelectedAt.trim() ||
+            route.origin === 'PENDING_STAFF_SELECTION' || route.routeCode !== 'JP-DOMESTIC-SIZE') return null
+        if (lines.some(line => line.sale
+          ? line.priceSource !== 'staff_confirmed_sale'
+          : line.priceSource !== 'retail_price')) return null
+        const freeAllowed = currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
+        if (raw.freeDelivery && !freeAllowed) return null
+        const expectedFee = raw.freeDelivery ? 0 : raw.baseDeliveryFee
+        if (Math.abs(expectedFee - raw.deliveryFee) > 0.000001 ||
+            Math.abs(computedSubtotal + expectedFee - raw.total) > 0.000001) return null
       }
-      return value as unknown as OrderSnapshotV2
+      return raw as unknown as OrderSnapshotV2
     }
     return null
   } catch {
