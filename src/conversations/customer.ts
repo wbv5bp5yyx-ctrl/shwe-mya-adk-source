@@ -1,5 +1,5 @@
 import { Conversation, user, z } from '@botpress/runtime'
-import { productionAgentInstructions, productionFaqInstructions, productionPlaybookInstructions } from './workflowCatalog'
+import { productionAgentInstructions, productionFaqInstructions, productionPlaybookIndex } from './workflowCatalog'
 import lookupProducts from '../tools/productLookup'
 import notifyHandover from '../tools/humanHandover'
 import { createProductImageTool } from '../tools/productImage'
@@ -8,6 +8,7 @@ import { createSubmitOrderTool } from '../tools/submitOrder'
 import { createOrderDiagnosticTool } from '../tools/orderDiagnostic'
 import { createOrderStatusTool } from '../tools/orderStatus'
 import { createDomesticQuoteTool } from '../tools/domesticQuote'
+import loadProductionPlaybook from '../tools/loadPlaybook'
 
 const customerInstructions = `
 You are the customer-facing assistant for Shwe & Mya.
@@ -18,7 +19,7 @@ ${productionAgentInstructions}
 Production FAQs:
 ${productionFaqInstructions}
 
-The complete Production Draft workflow catalog is appended below. Treat each workflow as an executable policy specification. Select the single most relevant workflow from the trigger conditions, follow its execution order and preserve its exclusions. If workflows overlap, honor explicit priority rules in the workflow text.
+The Production Draft workflow index below is a routing index only. Before using a workflow-specific tool or taking a workflow action, load the full relevant playbook with loadProductionPlaybook. Follow its execution order and exclusions. If workflows overlap, honor explicit priority rules in the full workflow text.
 
 Shared safety rules:
 - Reply naturally in the customer's language, Burmese by default.
@@ -35,7 +36,7 @@ Shared safety rules:
 Production workflow source revision: 1797960375183.
 The workflow definitions below were captured from the Production Bot Draft and are retained verbatim as the behavioral source of truth.
 
-${productionPlaybookInstructions}
+${productionPlaybookIndex}
 `
 
 export default new Conversation({
@@ -53,6 +54,7 @@ export default new Conversation({
 
     // Trusted identities are captured in closures and never exposed as model-supplied tool arguments.
     const tools = [
+      loadProductionPlaybook,
       lookupProducts,
       quoteDelivery,
       createSubmitOrderTool({ conversationId: conversation.id, confirmationMessageId, messengerPsid: activeMessengerPsid }),
