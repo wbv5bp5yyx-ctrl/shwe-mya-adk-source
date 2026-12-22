@@ -1,6 +1,7 @@
 import {
   customerRetailPrice,
   isExpired,
+  normalizeExpiryDate,
   promotionStatus,
   stockStatus,
   type ProductRow,
@@ -39,7 +40,9 @@ export function toCustomerProductCard(
   }
 
   // A blank expiry cell is allowed; only a present but invalid date needs staff verification.
+  const normalizedExpiry = row.expiryDate.trim() ? normalizeExpiryDate(row.expiryDate) : null
   const expired = row.expiryDate.trim() ? isExpired(row.expiryDate, yangonDate) : false
+  if (row.expiryDate.trim() && !normalizedExpiry) return { status: 'staff_check', reason: 'expiry_date_unverified' }
   if (expired === null) return { status: 'staff_check', reason: 'expiry_date_unverified' }
   if (expired) return { status: 'expired' }
 
@@ -71,7 +74,7 @@ export function toCustomerProductCard(
       currency: price.currency,
       stock: 'in_stock',
       imageUrl,
-      expiryDate: row.expiryDate,
+      expiryDate: normalizedExpiry?.display ?? '',
     },
   }
 }
