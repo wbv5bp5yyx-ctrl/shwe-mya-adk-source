@@ -19,7 +19,7 @@ export default new Autonomous.Tool({
     reason: z.string().optional(),
   }),
   handler: async (input) => {
-    const key = secrets.BOTPRESS_IMAGE_API_KEY
+    const key = secrets.IMAGE_API_KEY
     const base = configuration.invoiceWorkerBaseUrl
     if (!key || !base) return { status: 'failed' as const, reason: 'diagnostic_endpoint_not_configured' }
     try {
