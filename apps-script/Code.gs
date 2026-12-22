@@ -351,6 +351,32 @@ throw new Error('Telegram send failed: ' + result.description);
 return result.result;
 }
 
+/**
+ * Generates a customer-facing Order ID for a completed Orders row.
+ * Called while processStaffNotifications() holds the script lock.
+ * Uses the existing Orders!A column; no new sheet or column is required.
+ */
+function generateUniqueOrderId_(ordersSheet, orderIdColumn) {
+  const timezone = Session.getScriptTimeZone() || 'Asia/Yangon';
+  const datePart = Utilities.formatDate(new Date(), timezone, 'yyyyMMdd');
+  const lastRow = ordersSheet.getLastRow();
+  const existingIds = new Set(
+    lastRow >= 2
+      ? ordersSheet.getRange(2, orderIdColumn, lastRow - 1, 1)
+          .getDisplayValues()
+          .map(function (row) { return String(row[0] || '').trim(); })
+          .filter(Boolean)
+      : []
+  );
+
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const suffix = Utilities.getUuid().replace(/-/g, '').substring(0, 12).toUpperCase();
+    const candidate = 'SM-' + datePart + '-' + suffix;
+    if (!existingIds.has(candidate)) return candidate;
+  }
+  throw new Error('Could not allocate a unique Order ID after 20 attempts.');
+}
+
 function processStaffNotifications() {
 const lock = LockService.getScriptLock();
 
@@ -440,11 +466,23 @@ configs.forEach(config => {
       return;
     }
 
-    const complete = config.required.every(h =>
+    // Order ID is generated only after the rest of the order notification
+    // fields are complete. This keeps the existing A:T schema unchanged.
+    const requiredForCompleteness = config.name === 'Orders'
+      ? config.required.filter(h => h !== 'Order ID')
+      : config.required;
+    const complete = requiredForCompleteness.every(h =>
       String(row[col[h]] || '').trim() !== ''
     );
 
     if (!complete) return;
+
+    if (config.name === 'Orders' &&
+        !String(row[col['Order ID']] || '').trim()) {
+      const generatedOrderId = generateUniqueOrderId_(sheet, col['Order ID'] + 1);
+      sheet.getRange(rowNumber, col['Order ID'] + 1).setValue(generatedOrderId);
+      row[col['Order ID']] = generatedOrderId;
+    }
 
     if (config.name === 'Payments') {
       const status = String(
