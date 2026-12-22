@@ -11,7 +11,8 @@
     "adk:version": "adk --version",
     "adk:check": "adk check",
     "adk:build": "adk build",
-    "adk:export": "adk export /tmp/shwe-mya-adk-backup.adk --no-config"
+    "adk:export": "adk export /tmp/shwe-mya-adk-backup.adk --no-config",
+    "verify:versions": "npm ls @botpress/adk-cli @botpress/runtime --depth=0"
   },
   "dependencies": {
     "@botpress/runtime": "2.0.7"
