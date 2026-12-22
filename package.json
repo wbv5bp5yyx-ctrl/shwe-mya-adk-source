@@ -11,7 +11,7 @@
     "adk:version": "adk --version",
     "adk:check": "adk check",
     "adk:build": "adk build",
-    "adk:export": "adk export --no-config"
+    "adk:export": "adk export /tmp/shwe-mya-adk-backup.adk --no-config"
   },
   "dependencies": {
     "@botpress/runtime": "2.0.7"
