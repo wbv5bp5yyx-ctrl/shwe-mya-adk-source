@@ -4,8 +4,8 @@ export default new Autonomous.Tool({
   name: 'sendProductImageToMessenger',
   description: 'Send the exact matched product image to the current Messenger customer. Call only after one SKU is resolved and a valid current Messenger sender ID is available. Never expose Drive URLs or retry an uncertain send.',
   input: z.object({
-    sku: z.string().regex(/^SM-\\d{3}$/i).describe('Exact SKU from the freshly read Products row.'),
-    psid: z.string().regex(/^\\d{5,30}$/).describe('Current Messenger user ID from the active conversation; never guess or substitute another identifier.'),
+    sku: z.string().regex(/^SM-\d{3}$/i).describe('Exact SKU from the freshly read Products row.'),
+    psid: z.string().regex(/^\d{5,30}$/).describe('Current Messenger user ID from the active conversation; never guess or substitute another identifier.'),
   }),
   output: z.object({
     success: z.boolean(),
