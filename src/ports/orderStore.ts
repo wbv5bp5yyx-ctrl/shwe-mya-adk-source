@@ -18,8 +18,8 @@ export interface NewOrderRecord {
 }
 
 /**
- * Orders adapter contract. It must append one A:T row without generating an Order ID:
- * A Order ID blank (staff assigns later); B Customer ID blank; C customer name;
+ * Orders adapter contract. It must append one A:T row without generating an Order ID in the bot:
+ * A Order ID blank; Apps Script generates it before the staff Telegram notification; B Customer ID blank; C customer name;
  * D Telegram/User ID blank; E products; F quantities; G subtotal; H delivery fee;
  * I total; J address; K Pending; L created time; M/N notification fields;
  * O phone; P/Q preferred delivery date/time; R Messenger PSID; S Last Customer At;
