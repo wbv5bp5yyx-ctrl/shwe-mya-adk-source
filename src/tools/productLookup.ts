@@ -18,6 +18,7 @@ export default new Autonomous.Tool({
   input: z.object({
     query: z.string().optional().describe('Customer product name or keyword.'),
     sku: z.string().optional().describe('Exact SKU if the customer supplied one.'),
+    rowNumber: z.number().int().min(2).max(1000).optional().describe('Internal row number returned with a disambiguation candidate; use only after the customer selects that candidate.'),
   }),
   output: z.object({
     status: z.string(),
@@ -26,7 +27,7 @@ export default new Autonomous.Tool({
     candidates: z.array(z.any()).optional(),
     reason: z.string().optional(),
   }),
-  handler: async ({ query, sku }) => {
+  handler: async ({ query, sku, rowNumber }) => {
     const reader = createBotpressGoogleSheetsReaders({
       spreadsheetId: configuration.productSpreadsheetId,
       productsSheetName: 'Products',
@@ -68,7 +69,7 @@ export default new Autonomous.Tool({
         status: 'choose_variant',
         source,
         candidates: rows.map(row => ({
-          sku: row.sku,
+          rowNumber: row.rowNumber,
           name: row.name,
           variant: row.variant,
         })),
