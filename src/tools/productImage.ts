@@ -3,7 +3,7 @@ import { Autonomous, configuration, secrets, z } from '@botpress/runtime'
 export function createProductImageTool(messengerPsid: string) {
   return new Autonomous.Tool({
   name: 'sendProductImageToMessenger',
-  description: 'Send the exact matched product image to the current Messenger customer. Call only after one SKU is resolved and a valid current Messenger sender ID is available. Never expose Drive URLs or retry an uncertain send.',
+  description: 'Send the exact matched product image to the current Messenger customer. Call only after one SKU is resolved, imageAvailable is true, and a valid current Messenger sender ID is available. Never expose Drive URLs or retry an uncertain send.',
   input: z.object({
     sku: z.string().regex(/^SM-\d{3}$/i).describe('Exact SKU from the freshly read Products row.'),
   }),
