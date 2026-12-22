@@ -34,11 +34,11 @@ export function normalizeExpiryDate(value: string): { iso: string; display: stri
   let year: number
   let month: number
   let day: number
-  const iso = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(text)
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
   if (iso) {
     year = Number(iso[1]); month = Number(iso[2]); day = Number(iso[3])
   } else {
-    const dayFirst = /^(\\d{1,2})([./-])(\\d{1,2})\\2(\\d{4})$/.exec(text)
+    const dayFirst = /^(\d{1,2})([./-])(\d{1,2})\2(\d{4})$/.exec(text)
     if (!dayFirst) return null
     day = Number(dayFirst[1]); month = Number(dayFirst[3]); year = Number(dayFirst[4])
   }
