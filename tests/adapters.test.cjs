@@ -5,7 +5,8 @@ const { GoogleSheetsProductCatalogReader, GoogleSheetsDeliveryRateReader } = req
 const { GoogleSheetsOrderStore, GoogleSheetsOrderSnapshotReader, GoogleSheetsPaymentReader } = require('../.test-dist/src/adapters/googleSheetsTransactions.js')
 const { quoteDelivery } = require('../.test-dist/src/domain/delivery.js')
 const { calculateBasket } = require('../.test-dist/src/domain/checkout.js')
-const { createOrderSnapshot } = require('../.test-dist/src/domain/order-snapshot.js')
+const { createOrderSnapshot, createDomesticOrderSnapshot, parseOrderSnapshot } = require('../.test-dist/src/domain/order-snapshot.js')
+const { toCustomerProductCard } = require('../.test-dist/src/domain/customer-product.js')
 const { buildVerifiedInvoiceFromSheets } = require('../.test-dist/src/services/verifiedInvoice.js')
 
 const productRows = [
@@ -70,6 +71,53 @@ test('verified Japan to Yangon route quotes ¥800/kg and preserves routing/free-
   const sale = calculateBasket([{ quantity: 1, unitPrice: 9000, currency: '¥', sale: true, unitWeightKg: 1 }], 800, '¥')
   assert.equal(sale.deliveryFee, 800)
   assert.deepEqual(quoteDelivery({ origin: 'Myanmar', destination: 'Japan', totalWeightKg: 1, routeRows: [route] }), { status: 'redirect', destination: 'S_AND_M_STORE' })
+})
+
+test('blank expiry and missing weight do not block product inquiry display', () => {
+  const result = toCustomerProductCard({
+    sku: 'SM-064', name: 'ငါးနုသန်းခြောက်', description: '', category: 'ငါးခြောက်',
+    variant: '10သား', retailPrice: 990, wholesalePrice: null, promotion: 'No',
+    stock: 10, imageUrl: 'https://drive.google.com/file/d/private/view',
+    weightKg: null, currency: '¥', expiryDate: '',
+  }, '2026-12-23')
+  assert.equal(result.status, 'ready')
+  assert.equal(result.product.expiryDate, '')
+})
+
+test('domestic Japan snapshot v2 is valid before and after staff packing selection', () => {
+  const created = createDomesticOrderSnapshot({
+    capturedAt: '2026-12-23T10:00:00+06:30',
+    destinationPrefecture: '埼玉県',
+    destinationCity: 'さいたま市',
+    lines: [{
+      sku: 'SM-064', productName: 'ငါးနုသန်းခြောက်', description: '',
+      variant: '10သား', quantity: 2, unitPrice: 990, currency: '¥',
+      unitWeightKg: 0.5, expiryDate: '', sale: false, priceSource: 'retail_price',
+    }],
+  })
+  assert.equal(created.ok, true)
+  assert.equal(created.snapshot.version, 2)
+  assert.equal(created.snapshot.deliveryMode, 'JP_DOMESTIC_SIZE')
+  assert.equal(created.snapshot.deliveryFee, 0)
+  assert.equal(parseOrderSnapshot(created.json).version, 2)
+
+  const selected = {
+    ...created.snapshot,
+    deliveryRoute: {
+      origin: '東京都',
+      destination: '埼玉県',
+      destinationCity: 'さいたま市',
+      routeCode: 'JP-DOMESTIC-SIZE',
+    },
+    packingType: '80 Size',
+    baseDeliveryFee: 1200,
+    freeDelivery: false,
+    packingSelectedAt: '2026-12-23T10:30:00+06:30',
+    deliveryFee: 1200,
+    total: 3180,
+  }
+  assert.equal(parseOrderSnapshot(JSON.stringify(selected)).version, 2)
+  assert.equal(parseOrderSnapshot(JSON.stringify({ ...selected, total: 3000 })), null)
 })
 
 function makeSnapshot() {
