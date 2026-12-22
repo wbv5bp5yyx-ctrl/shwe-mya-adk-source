@@ -120,6 +120,9 @@ export function createSubmitOrderTool(context: { conversationId: string; messeng
       deliveryFee = 0
       total = goodsSubtotal
     } else {
+      if (/myanmar/i.test(input.origin) && /japan/i.test(input.destination)) {
+        return { status: 'redirect' as const, orderWriteConfirmed: false, reason: 'S_AND_M_STORE' }
+      }
       if (input.deliveryMode !== 'JP_MYANMAR_PER_KG' || !(/japan/i.test(input.origin) && /myanmar/i.test(input.destination))) {
         return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'unsupported_delivery_mode' }
       }
