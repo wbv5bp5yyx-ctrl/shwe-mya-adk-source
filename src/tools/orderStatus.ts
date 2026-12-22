@@ -39,8 +39,8 @@ export default new Autonomous.Tool({
       return { status: 'staff_check' as const, reason: 'order_match_not_unique_or_incomplete' }
     }
     const row = matches[0].values
-    const normalizedPhone = String(registeredPhone).replace(/\\D/g, '')
-    const rowPhone = String(row[14] ?? '').replace(/\\D/g, '')
+    const normalizedPhone = String(registeredPhone).replace(/\D/g, '')
+    const rowPhone = String(row[14] ?? '').replace(/\D/g, '')
     if (!normalizedPhone || rowPhone !== normalizedPhone) {
       return { status: 'staff_check' as const, reason: 'registered_phone_mismatch' }
     }
