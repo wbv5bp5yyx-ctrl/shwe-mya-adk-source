@@ -36,8 +36,8 @@ export function createSubmitOrderTool(context: { conversationId: string; messeng
     preferredDeliveryDate: z.string().min(1),
     preferredDeliveryTime: z.string().min(1),
     deliveryMode: z.enum(['JP_DOMESTIC_SIZE', 'JP_MYANMAR_PER_KG']),
-    origin: z.string().min(1),
-    destination: z.string().min(1),
+    origin: z.string().min(1).describe('Use the exact active Delivery Rate route origin for per-kg shipments.'),
+    destination: z.string().min(1).describe('Use the exact active Delivery Rate route destination for per-kg shipments; it may be a Myanmar city, not the country name.'),
     destinationPrefecture: z.string().optional(),
     destinationCity: z.string().optional(),
     lines: z.array(z.object({
@@ -120,10 +120,10 @@ export function createSubmitOrderTool(context: { conversationId: string; messeng
       deliveryFee = 0
       total = goodsSubtotal
     } else {
-      if (/myanmar/i.test(input.origin) && /japan/i.test(input.destination)) {
+      if (/(myanmar|မြန်မာ)/i.test(input.origin) && /(japan|ဂျပန်|日本)/i.test(input.destination)) {
         return { status: 'redirect' as const, orderWriteConfirmed: false, reason: 'S_AND_M_STORE' }
       }
-      if (input.deliveryMode !== 'JP_MYANMAR_PER_KG' || !(/japan/i.test(input.origin) && /myanmar/i.test(input.destination))) {
+      if (input.deliveryMode !== 'JP_MYANMAR_PER_KG' || !/(japan|ဂျပန်|日本)/i.test(input.origin)) {
         return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'unsupported_delivery_mode' }
       }
       const quote = await quoteBasketWithDelivery({
