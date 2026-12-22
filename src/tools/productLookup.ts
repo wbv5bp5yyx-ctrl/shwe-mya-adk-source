@@ -14,7 +14,7 @@ function yangonDate(): string {
 
 export default new Autonomous.Tool({
   name: 'lookupShweMyaProducts',
-  description: 'Read the approved Products A:M catalog. Exact SKU searches use exact equality. Other queries search Product Name first and Category only after a completed zero-match name search. When multiple variants match, return names and variants only; never expose wholesale price, weight or image URLs.',
+  description: 'Read the approved Products A:M catalog. Exact SKU searches use exact equality. Other queries search Product Name first and Category only after a completed zero-match name search. When multiple variants match, return names and variants only; never expose SKU, internal row number, wholesale price, weight or image URLs.',
   input: z.object({
     query: z.string().optional().describe('Customer product name or keyword.'),
     sku: z.string().optional().describe('Exact SKU if the customer supplied one.'),
