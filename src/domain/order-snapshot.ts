@@ -207,6 +207,9 @@ export function parseOrderSnapshot(json: string): OrderSnapshot | null {
           typeof route.routeCode !== 'string' || !route.routeCode.trim() ||
           typeof raw.packingType !== 'string') return null
 
+      if (lines.some(line => line.sale
+        ? line.priceSource !== 'staff_confirmed_sale'
+        : line.priceSource !== 'retail_price')) return null
       const packingSelected = raw.packingType.trim().length > 0
       if (!packingSelected) {
         if (route.origin !== 'PENDING_STAFF_SELECTION' ||
@@ -217,9 +220,6 @@ export function parseOrderSnapshot(json: string): OrderSnapshot | null {
             raw.baseDeliveryFee <= 0 || typeof raw.freeDelivery !== 'boolean' ||
             typeof raw.packingSelectedAt !== 'string' || !raw.packingSelectedAt.trim() ||
             route.origin === 'PENDING_STAFF_SELECTION' || route.routeCode !== 'JP-DOMESTIC-SIZE') return null
-        if (lines.some(line => line.sale
-          ? line.priceSource !== 'staff_confirmed_sale'
-          : line.priceSource !== 'retail_price')) return null
         const freeAllowed = currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
         if (raw.freeDelivery && !freeAllowed) return null
         const expectedFee = raw.freeDelivery ? 0 : raw.baseDeliveryFee
