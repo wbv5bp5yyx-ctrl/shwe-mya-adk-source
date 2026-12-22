@@ -5,6 +5,8 @@ import notifyHandover from '../tools/humanHandover'
 import sendProductImage from '../tools/productImage'
 import quoteDelivery from '../tools/deliveryQuote'
 import submitOrder from '../tools/submitOrder'
+import orderDiagnostic from '../tools/orderDiagnostic'
+import orderStatus from '../tools/orderStatus'
 
 const customerInstructions = `
 You are the customer-facing assistant for Shwe & Mya.
@@ -34,7 +36,7 @@ export default new Conversation({
   handler: async ({ execute }) => {
     await execute({
       instructions: customerInstructions,
-      tools: [lookupProducts, quoteDelivery, submitOrder, notifyHandover, sendProductImage],
+      tools: [lookupProducts, quoteDelivery, submitOrder, orderDiagnostic, orderStatus, notifyHandover, sendProductImage],
     })
   },
 })
