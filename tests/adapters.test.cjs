@@ -7,6 +7,7 @@ const { quoteDelivery } = require('../.test-dist/src/domain/delivery.js')
 const { calculateBasket } = require('../.test-dist/src/domain/checkout.js')
 const { createOrderSnapshot, createDomesticOrderSnapshot, parseOrderSnapshot } = require('../.test-dist/src/domain/order-snapshot.js')
 const { toCustomerProductCard } = require('../.test-dist/src/domain/customer-product.js')
+const { normalizeExpiryDate, isExpired } = require('../.test-dist/src/domain/catalog.js')
 const { buildVerifiedInvoiceFromSheets } = require('../.test-dist/src/services/verifiedInvoice.js')
 
 const productRows = [
@@ -71,6 +72,17 @@ test('verified Japan to Yangon route quotes ¥800/kg and preserves routing/free-
   const sale = calculateBasket([{ quantity: 1, unitPrice: 9000, currency: '¥', sale: true, unitWeightKg: 1 }], 800, '¥')
   assert.equal(sale.deliveryFee, 800)
   assert.deepEqual(quoteDelivery({ origin: 'Myanmar', destination: 'Japan', totalWeightKg: 1, routeRows: [route] }), { status: 'redirect', destination: 'S_AND_M_STORE' })
+})
+
+test('expiry dates normalize day-first dot, slash, hyphen and ISO formats with Gregorian validation', () => {
+  assert.deepEqual(normalizeExpiryDate('12.2.2027'), { iso: '2027-02-12', display: '12.02.2027' })
+  assert.deepEqual(normalizeExpiryDate('12/2/2027'), { iso: '2027-02-12', display: '12.02.2027' })
+  assert.deepEqual(normalizeExpiryDate('12-02-2027'), { iso: '2027-02-12', display: '12.02.2027' })
+  assert.deepEqual(normalizeExpiryDate('2028-02-29'), { iso: '2028-02-29', display: '29.02.2028' })
+  assert.equal(normalizeExpiryDate('31.2.2027'), null)
+  assert.equal(normalizeExpiryDate('12/2/27'), null)
+  assert.equal(isExpired('12.2.2027', '2027-02-11'), false)
+  assert.equal(isExpired('12.2.2027', '2027-02-13'), true)
 })
 
 test('blank expiry and missing weight do not block product inquiry display', () => {
