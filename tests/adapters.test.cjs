@@ -57,7 +57,7 @@ test('read-only product adapter scans 40-row chunks, stops after two empty chunk
   assert.equal(routes.ok, true)
   assert.equal(routes.rows[0].ratePerKg, 800)
   assert.ok(calls.every(call => call.majorDimension === 'ROWS'))
-  assert.ok(calls.filter(call => call.range.includes('Products') && /:[A-Z]\\d+$/.test(call.range)).length >= 3)
+  assert.ok(calls.filter(call => call.range.includes('Products') && /:[A-Z]\d+$/.test(call.range)).length >= 3)
   assert.ok(calls.some(call => call.range === "'Delivery Rate'!A2:F"))
 })
 
