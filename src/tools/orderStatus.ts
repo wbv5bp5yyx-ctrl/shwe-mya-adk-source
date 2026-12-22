@@ -53,6 +53,14 @@ export default new Autonomous.Tool({
     }
     const snapshot = parseOrderSnapshot(String(row[19] ?? ''))
     if (!snapshot) return { status: 'staff_check' as const, reason: 'order_snapshot_invalid' }
+    const rowSubtotal = Number(row[6])
+    const rowDeliveryFee = Number(row[7])
+    const rowTotal = Number(row[8])
+    if (![rowSubtotal, rowDeliveryFee, rowTotal].every(Number.isFinite) ||
+        rowSubtotal !== snapshot.goodsSubtotal || rowDeliveryFee !== snapshot.deliveryFee ||
+        rowTotal !== snapshot.total || rowTotal !== rowSubtotal + rowDeliveryFee) {
+      return { status: 'staff_check' as const, reason: 'orders_snapshot_amount_mismatch' }
+    }
 
     const stores = createBotpressGoogleSheetsTransactions({
       spreadsheetId: configuration.productSpreadsheetId,
@@ -61,6 +69,9 @@ export default new Autonomous.Tool({
     })
     const payment = await stores.payments.findByOrderId(orderId.trim())
     if (!payment.ok) return { status: 'staff_check' as const, reason: `payment_lookup_${payment.reason}` }
+    if (payment.payment && (payment.payment.amount !== snapshot.total || payment.payment.currency !== snapshot.currency)) {
+      return { status: 'staff_check' as const, reason: 'payment_amount_or_currency_mismatch' }
+    }
     const paymentStatus = payment.payment?.status === 'paid'
       ? 'Paid'
       : payment.payment?.status === 'rejected'
@@ -81,7 +92,7 @@ export default new Autonomous.Tool({
         trackingAvailable: false,
       }
     }
-    const total = Number(row[8])
+    const total = rowTotal
     if (!Number.isFinite(total) || total <= 0) {
       return { status: 'staff_check' as const, reason: 'order_total_invalid' }
     }
