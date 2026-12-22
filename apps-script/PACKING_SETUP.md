@@ -1,0 +1,55 @@
+# Japan Domestic Packing Workflow — Apps Script Installation
+
+This branch contains the proposed source changes for automatic Order IDs, Telegram packing-size selection, domestic delivery-fee calculation, and invoice packing details.
+
+## Files in this branch
+
+- `apps-script/Code.gs` — automatic Order ID generation, Telegram packing callback routing, domestic invoice validation, and domestic payment-proof matching.
+- `apps-script/Packing.gs` — new staff packing-size callback, exact H:I delivery-rate lookup, Letter Pack checks, quote relay, and read-only preflight.
+- `apps-script/Invoice.gs` — invoice integration; existing payment-confirmed invoice gate is preserved.
+- `workers/shwe-mya-invoice/worker.js` — proposed Worker additions for Messenger delivery of the staff-approved order total and packing type on the final invoice.
+
+## Required owner configuration
+
+Before any live packing button can complete a quote, set the Apps Script Script Property:
+
+- Key: `JP_ORIGIN_PREFECTURE`
+- Value: the actual business dispatch prefecture in canonical Japanese, for example `埼玉県` only if that is truly the origin.
+
+Do not guess the origin. The value is not set by this code. Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must remain unchanged.
+
+## Apps Script installation sequence
+
+1. Back up the current Production Apps Script project source.
+2. Replace the existing `Code.gs` with this branch's complete `apps-script/Code.gs`.
+3. Add a new Apps Script file named `Packing.gs` and paste this branch's complete `apps-script/Packing.gs`.
+4. Replace `Invoice.gs` with this branch's complete `apps-script/Invoice.gs`.
+5. Set `JP_ORIGIN_PREFECTURE` only after the owner confirms the dispatch prefecture.
+6. Run `diagnosePackingSetup_()` as a read-only preflight. It checks the existing Orders A:T headers, Delivery Rate H:T headers, origin configuration, and existing Worker URL/secret presence. It does not write to Sheets or send messages.
+7. Redeploy the existing Apps Script Web App deployment using the same URL. Do not create a new Web App URL or change existing webhook properties.
+8. Do not manually run `processStaffNotifications()`: it sends real Telegram messages. Let the existing trigger process new orders after the owner approves a live test.
+
+## Data and workflow contract
+
+- Orders A:T remains unchanged. No new tab or column is created.
+- Order ID is generated once, under the existing Apps Script script lock, before the New Order Telegram notification.
+- Domestic orders use T JSON object version 2 with `deliveryMode: "JP_DOMESTIC_SIZE"`. Japan → Myanmar per-kilogram orders retain version 1 and the existing A:F route calculation.
+- Staff buttons select 60/80/100/120/140/160/170 Size, Letter Pack Light, or Letter Pack Plus. Callback data includes the exact Order ID; no “latest row” lookup is used.
+- Domestic rate lookup requires exact Delivery Rate H (origin) + I (destination), with fee columns K:Q or S:T and currency R. H:T headers are checked exactly and fees are tax-inclusive.
+- Letter Pack is blocked above 4 kg. Selecting Light/Plus is the staff's explicit confirmation of the corresponding thickness category (Light ≤3 cm; Plus >3 cm).
+- Domestic free delivery is applied only when currency is ¥, every line is confirmed non-sale, and goods subtotal is at least ¥8,000. A sale line or Ks currency means the table fee is charged. Japan → Myanmar per-kilogram shipping always charges the A:F rate.
+- Apps Script updates only Orders H, I and T after staff selection. Payment proof still creates/links a pending payment record; only the existing staff Confirm callback marks Paid and triggers the final invoice.
+- The final invoice includes the staff-selected packing type, delivery fee and grand total.
+
+## Cloudflare deployment status
+
+The Worker source in this branch contains the proposed `/send-order-total` route and invoice packing display. It has **not** been deployed. A read-only comparison showed the currently deployed Cloudflare Worker content is not byte-for-byte the same as this repository branch and is materially shorter. Do not upload this branch over the current Worker until the deployed source is reconciled, so existing production routes and bindings are not accidentally removed.
+
+## Validation already performed
+
+- JavaScript syntax parsing passed for Code.gs, Packing.gs, Invoice.gs and the branch Worker source.
+- Mocked domestic rate lookup passed for a unique row; duplicate rows, wrong currency and incorrect H:T headers were rejected.
+- Packing keyboard produced 9 options and callback data remained below Telegram's 64-byte limit.
+- Invoice validation accepted a valid domestic packing invoice, rejected a domestic invoice without a packing type, and accepted the legacy per-kilogram invoice shape.
+- No Production Apps Script code was deployed, no Cloudflare Worker was deployed, no Botpress agent was published, and no live Telegram/Messenger messages or Production Sheet writes were performed.
+
