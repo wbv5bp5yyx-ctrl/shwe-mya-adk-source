@@ -308,3 +308,53 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
     goodsSubtotal:snapshot.goodsSubtotal,deliveryFee:snapshot.deliveryFee,total:snapshot.total
   }};
 }
+
+
+/**
+ * Read-only preflight. This function does not write to Sheets, Telegram, Messenger,
+ * Cloudflare or Script Properties.
+ */
+function diagnosePackingSetup_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('Production spreadsheet is unavailable.');
+  const orders = ss.getSheetByName('Orders');
+  const rates = ss.getSheetByName('Delivery Rate');
+  const props = PropertiesService.getScriptProperties();
+  const expectedOrders = [
+    'Order ID','Customer ID','Customer Name','Telegram/User ID','Products',
+    'Quantity','Subtotal','Delivery Fee','Total','Address','Order Status',
+    'Created At','Notification Sent','Notified At','Phone Number',
+    'Preferred Delivery Date','Preferred Delivery Time','Messenger PSID',
+    'Last Customer At','Order Line Snapshot JSON'
+  ];
+  const actualOrders = orders
+    ? orders.getRange(1,1,1,20).getDisplayValues()[0].map(function(v){return String(v||'').trim();})
+    : [];
+  const expectedRates = [
+    '発送元','都道府県','地域','60サイズ(税込)','80サイズ(税込)',
+    '100サイズ(税込)','120サイズ(税込)','140サイズ(税込)',
+    '160サイズ(税込)','170サイズ(税込)','Currency',
+    'レターパックライト（3cm以下・4kg以下）',
+    'レターパックプラス（3cm超・4kg以下）'
+  ];
+  const actualRates = rates
+    ? rates.getRange(1,8,1,13).getDisplayValues()[0].map(function(v){return String(v||'').trim();})
+    : [];
+  const origin = String(props.getProperty('JP_ORIGIN_PREFECTURE') || '').trim();
+  const workerUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim();
+  const secretConfigured = !!String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
+  return {
+    readOnly:true,
+    ordersSheetExists:!!orders,
+    ordersAtoTHeadersMatch:expectedOrders.every(function(v,i){return actualOrders[i]===v;}),
+    domesticRateSheetExists:!!rates,
+    domesticRateHeadersHTMatch:expectedRates.every(function(v,i){return actualRates[i]===v;}),
+    originPrefectureConfigured:!!origin,
+    originPrefecture:origin || null,
+    invoiceWorkerUrlApproved:workerUrl==='https://shwe-mya-invoice.tz94s44kjv.workers.dev',
+    appsScriptWorkerSecretConfigured:secretConfigured,
+    noSheetsWrites:true,
+    noMessagesSent:true
+  };
+}
+
