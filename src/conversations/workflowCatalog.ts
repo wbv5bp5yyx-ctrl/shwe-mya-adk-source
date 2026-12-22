@@ -65,8 +65,8 @@ export const productionAgentInstructions = [
   `Persistent memory enabled: ${productionAgent.instructions.memory.enabled}. Do not create cross-conversation personal memory.`,
   productionAgent.instructions.safety.errorRecovery,
   productionAgent.instructions.safety.guardrails,
-].filter(Boolean).join('\\n\\n')
+].filter(Boolean).join('\n\n')
 
 export const productionFaqInstructions = (faqs as Array<{ question: string; answer: string }>).map(
-  faq => `## ${faq.question}\\n${faq.answer}`,
-).join('\\n\\n')
+  faq => `## ${faq.question}\n${faq.answer}`,
+).join('\n\n')
