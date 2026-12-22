@@ -85,3 +85,14 @@ This branch is source-only. No Production Bot publish, Production Sheet write, A
 - The existing Apps Script notification trigger is reported by the user as installed, but trigger state and deployed Code.gs hash cannot be read through the available connectors.
 - ADK archive import does not migrate Botpress Cloud-side integration configuration, channel connections, Tables rows, Knowledge data or Conversations. These require separate destination-account setup and controlled cutover.
 - No production Botpress publish, Cloudflare deploy, Apps Script deploy, Sheet write, Messenger send, Telegram send, or payment/order test was performed.
+
+
+## ADK-native workflow mapping — 2026-12-23
+
+- Added `src/conversations/adkPlaybookOverrides.ts` with 12 ADK-native customer workflow instruction sets. The 13th captured playbook, the internal Admin Production Sheet Header Read Test, remains archived but is excluded from customer routing.
+- `workflowCatalog.ts` now returns ADK-native overrides, not legacy Botpress playbook bodies containing unavailable `@gsheets_*` and HTTP tool references. The original 13 JSON playbooks remain preserved for audit/source traceability.
+- Added the 10th ADK tool, `lookupDeliveryRate`, for route-only inquiries. It reads Delivery Rate A:F once, requires one exact active route, redirects Myanmar-to-Japan and does not calculate a fee without product weights/quantities. Basket quotes continue through `quoteVerifiedDelivery`.
+- Added tests for route-only lookup and the absence of legacy Botpress tool references in all 12 customer-facing overrides. Tests have not run because GitHub Actions jobs failed before any steps appeared and logs were unavailable.
+- GitHub Actions runs observed: 51136447958, 51136454987, 51137144864, 51137155425, 51137282139, 51137365193, 51137403824. Each ended in failure with an empty job-step list and no downloadable job logs. The workflow's npm cache setting was removed because the repository has no lockfile yet; no successful run is available to verify the repair.
+- Current workspace connector exposes only the original Botpress workspace. No separate Account B workspace is connected, so importing/creating a Backup Bot there is currently blocked.
+- The current Production LLM/defaultModels choice remains unavailable from read-only metadata. Payment-proof delivery still depends on the Meta Worker webhook and Apps Script notification trigger, neither of which can be verified or reconfigured through the available access.
