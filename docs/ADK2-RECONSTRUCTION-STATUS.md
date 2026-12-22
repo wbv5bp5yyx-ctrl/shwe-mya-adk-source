@@ -43,8 +43,8 @@ The 13 workflow groups are:
 
 ## ADK source changes already staged
 
-- src/conversations/workflowCatalog.ts imports the 13 captured JSON playbooks, global Production instructions and six FAQs, and composes their routing and instruction text.
-- src/conversations/customer.ts uses that catalog and exposes product lookup, delivery quote, idempotent order submission, read-only order diagnostic/status, domestic packing continuation, product image and fixed handover tools. PSID and conversation identifiers are injected from trusted runtime context in closures rather than accepted as model arguments.
+- src/conversations/workflowCatalog.ts retains all 13 captured JSON playbooks, exposes a compact trigger index, and supports on-demand full-playbook loading. Global Production instructions and six FAQs are included in the conversation context.
+- src/conversations/customer.ts uses the compact routing index and local playbook loader, then exposes product lookup, delivery quote, idempotent order submission, read-only order diagnostic/status, domestic packing continuation, product image and fixed handover tools. PSID and conversation identifiers are injected from trusted runtime context in closures rather than accepted as model arguments.
 - src/tools/productLookup.ts performs a Product Name-first lookup, Category fallback after zero Product Name matches, exact-SKU lookup, and safe ambiguous-variant projection.
 - src/tools/productImage.ts calls the private Worker image endpoint using the dedicated image API key and refuses retries after uncertain sends.
 - src/tools/humanHandover.ts sends only the fixed human_handover event to Apps Script and refuses retries after uncertain outcomes.
