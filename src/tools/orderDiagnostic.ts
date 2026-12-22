@@ -3,7 +3,7 @@ import { Autonomous, configuration, secrets, z } from '@botpress/runtime'
 export function createOrderDiagnosticTool(context: { messageSenderPsid: string; userTagPsid: string }) {
   return new Autonomous.Tool({
   name: 'readOnlyOrderDiagnostic',
-  description: 'Run the Worker-protected read-only diagnostic for an existing Messenger order that has no staff-assigned Order ID yet. Pass the exact two current Messenger PSID event tags separately; never substitute or guess either value. This tool never writes or sends messages.',
+  description: 'Run the Worker-protected read-only diagnostic for an existing Messenger order that has no staff-assigned Order ID yet. Uses the two exact Messenger PSID tags captured from the active runtime context; never accepts customer-supplied identity values. This tool never writes or sends messages.',
   input: z.object({
     phone: z.string().describe('Exact previously confirmed registered phone number.'),
     sku: z.string().regex(/^SM-\d{3}$/i),
