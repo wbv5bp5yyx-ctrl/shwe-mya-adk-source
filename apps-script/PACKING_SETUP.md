@@ -11,12 +11,13 @@ This branch contains the proposed source changes for automatic Order IDs, Telegr
 
 ## Required owner configuration
 
-Before any live packing button can complete a quote, set the Apps Script Script Property:
+Before any live packing button can complete a quote, confirm whether the dispatch origin is fixed or varies by order.
 
-- Key: `JP_ORIGIN_PREFECTURE`
-- Value: the actual business dispatch prefecture in canonical Japanese, for example `埼玉県` only if that is truly the origin.
+- If fixed: set the Apps Script Script Property `JP_ORIGIN_PREFECTURE` to the actual business dispatch prefecture in canonical Japanese. Do not use `埼玉県` or another example unless confirmed.
+- If it varies by order: the exact trusted per-order origin must be populated in T.deliveryRoute.origin before the staff callback. Do not take the origin from customer-supplied text. The callback prefers a canonical per-order origin and falls back to `JP_ORIGIN_PREFECTURE` only when T contains the pending-origin placeholder.
+- If neither source provides one of the canonical 47 Japanese prefectures, the callback stops safely and does not quote a fee.
 
-Do not guess the origin. The value is not set by this code. Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must remain unchanged.
+The origin is not set by this code. Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must remain unchanged.
 
 ## Apps Script installation sequence
 
