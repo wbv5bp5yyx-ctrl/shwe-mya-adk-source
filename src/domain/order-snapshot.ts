@@ -113,7 +113,8 @@ export function createDomesticOrderSnapshot(input: {
     return { ok: false, reason: 'domestic_snapshot_metadata_missing' }
   }
   const currency = input.lines[0].currency
-  if ((currency !== 'Ks' && currency !== '¥') || !validLines(input.lines, currency)) {
+  if ((currency !== 'Ks' && currency !== '¥') || !validLines(input.lines, currency) ||
+      input.lines.some(line => line.sale ? line.priceSource !== 'staff_confirmed_sale' : line.priceSource !== 'retail_price')) {
     return { ok: false, reason: 'domestic_snapshot_line_invalid' }
   }
   const goodsSubtotal = subtotal(input.lines)
