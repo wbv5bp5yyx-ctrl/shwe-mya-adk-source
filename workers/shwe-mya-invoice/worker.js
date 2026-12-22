@@ -79,6 +79,11 @@ function validateInvoice(data) {
     return "Packing type is only supported for Japan domestic size-based delivery.";
   const subtotal = data.items.reduce(function (sum, item) { return sum + item.quantity * item.unitPrice; }, 0);
   if (!Number.isSafeInteger(subtotal + data.deliveryFee)) return "Invoice total is too large.";
+  if (data.goodsSubtotal !== undefined && data.goodsSubtotal !== subtotal) return "Trusted goods subtotal does not match invoice lines.";
+  if (data.total !== undefined && data.total !== subtotal + data.deliveryFee) return "Trusted grand total does not match invoice lines and delivery fee.";
+  if (data.deliveryMode === "JP_DOMESTIC_SIZE" &&
+      (!String(data.originPrefecture || "").trim() || !String(data.destinationPrefecture || "").trim()))
+    return "Domestic origin and destination prefectures are required.";
   return null;
 }
 
@@ -162,17 +167,22 @@ async function sendOrderTotalToMessenger(env, requestData) {
   if (!env.INVOICE_BUCKET) return {status:503,body:{success:false,error:"Private quote-delivery marker storage is unavailable."}};
 
   const markerKey = "order-quotes/" + orderId + ".json";
+  const quoteFingerprint = JSON.stringify([
+    quote.psid,quote.currency,quote.packingType,
+    quote.goodsSubtotal,quote.deliveryFee,quote.total
+  ]);
   const existing = await env.INVOICE_BUCKET.get(markerKey);
   if (existing) {
     let prior = null;
     try { prior = await existing.json(); } catch (_) {}
-    if (prior && prior.status === "sent" && prior.psid === quote.psid) {
+    if (prior && prior.status === "sent" && prior.psid === quote.psid &&
+        prior.quoteFingerprint === quoteFingerprint) {
       return {status:200,body:{success:true,status:"already_sent",orderId:orderId,metaMessageId:prior.metaMessageId || null}};
     }
-    return {status:409,body:{success:false,error:"A prior order-total message has an unresolved or completed marker; automatic retry is blocked.",priorStatus:prior && prior.status || "unreadable"}};
+    return {status:409,body:{success:false,error:"A prior order-total message has an unresolved or different quote marker; automatic retry is blocked.",priorStatus:prior && prior.status || "unreadable"}};
   }
 
-  const started = {orderId:orderId,psid:quote.psid,status:"sending",startedAt:new Date().toISOString(),lastCustomerMessageAt:quote.lastCustomerMessageAt};
+  const started = {orderId:orderId,psid:quote.psid,quoteFingerprint:quoteFingerprint,status:"sending",startedAt:new Date().toISOString(),lastCustomerMessageAt:quote.lastCustomerMessageAt};
   const lock = await env.INVOICE_BUCKET.put(markerKey,JSON.stringify(started),{
     onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/json",cacheControl:"no-store"}
   });
