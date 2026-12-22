@@ -3,18 +3,10 @@ import { createBotpressGoogleSheetsReaders } from '../adapters/botpressGoogleShe
 import { createBotpressGoogleSheetsTransactions, readProductionOrdersHeaders } from '../adapters/botpressGoogleSheetsTransactions'
 import { toCustomerProductCard } from '../domain/customer-product'
 import { createDomesticOrderSnapshot, createOrderSnapshot, type OrderSnapshotLine } from '../domain/order-snapshot'
-import { normalizeExpiryDate } from '../domain/catalog'
+import { currentYangonDate, normalizeExpiryDate } from '../domain/catalog'
 import { appendPendingOrder } from '../services/pendingOrder'
 import { quoteBasketWithDelivery } from '../services/deliveryQuote'
 
-function currentYangonDate(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Yangon',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-}
 
 function stableRequestKey(input: Record<string, unknown>): string {
   const text = JSON.stringify(input)
