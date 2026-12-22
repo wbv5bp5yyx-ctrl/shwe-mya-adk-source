@@ -3,7 +3,7 @@ import type { Currency } from './catalog'
 export interface OrderSnapshotLine {
   sku: string
   productName: string
-  description: string
+  description?: string
   variant: string
   quantity: number
   unitPrice: number
@@ -11,27 +11,51 @@ export interface OrderSnapshotLine {
   unitWeightKg: number
   expiryDate: string
   sale: boolean
+  priceSource?: 'retail_price' | 'staff_confirmed_sale'
 }
 
-export interface OrderSnapshotV1 {
-  version: 1
+interface OrderSnapshotBase {
   capturedAt: string
   lines: OrderSnapshotLine[]
   currency: Currency
   goodsSubtotal: number
   totalWeightKg: number
   billableWeightKg: number
-  deliveryRoute: { origin: string; destination: string; routeCode: string }
-  deliveryRatePerKg: number
   deliveryFee: number
   total: number
 }
+
+export interface OrderSnapshotV1 extends OrderSnapshotBase {
+  version: 1
+  deliveryMode: 'JP_MYANMAR_PER_KG'
+  deliveryRoute: { origin: string; destination: string; routeCode: string }
+  deliveryRatePerKg: number
+}
+
+export interface OrderSnapshotV2 extends OrderSnapshotBase {
+  version: 2
+  deliveryMode: 'JP_DOMESTIC_SIZE'
+  destinationPrefecture: string
+  destinationCity: string
+  deliveryRoute: {
+    origin: string
+    destination: string
+    destinationCity: string
+    routeCode: string
+  }
+  packingType: string
+  baseDeliveryFee?: number
+  freeDelivery?: boolean
+  packingSelectedAt?: string
+}
+
+export type OrderSnapshot = OrderSnapshotV1 | OrderSnapshotV2
 
 export type SnapshotResult =
   | { ok: true; json: string; snapshot: OrderSnapshotV1 }
   | { ok: false; reason: string }
 
-/** Captures all customer-agreed values so invoices never depend on today's catalog. */
+/** Captures the immutable Japan-to-Myanmar per-kilogram order snapshot. */
 export function createOrderSnapshot(input: {
   capturedAt: string
   lines: OrderSnapshotLine[]
@@ -49,16 +73,10 @@ export function createOrderSnapshot(input: {
   }
   const currency = input.lines[0].currency
   if (currency !== 'Ks' && currency !== '¥') return { ok: false, reason: 'snapshot_currency_invalid' }
-  if (input.lines.some(line =>
-    !line.sku.trim() || !line.productName.trim() ||
-    !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
-    !Number.isFinite(line.unitPrice) || line.unitPrice <= 0 ||
-    !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0 ||
-    typeof line.sale !== 'boolean' || line.currency !== currency
-  )) return { ok: false, reason: 'snapshot_line_invalid' }
+  if (!validLines(input.lines, currency)) return { ok: false, reason: 'snapshot_line_invalid' }
 
-  const goodsSubtotal = input.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0)
-  const totalWeightKg = input.lines.reduce((sum, line) => sum + line.quantity * line.unitWeightKg, 0)
+  const goodsSubtotal = subtotal(input.lines)
+  const totalWeightKg = weight(input.lines)
   const billableWeightKg = Math.ceil(totalWeightKg)
   const freeDelivery = currency === '¥' && input.lines.every(line => !line.sale) && goodsSubtotal >= 8000
   const expectedDeliveryFee = freeDelivery ? 0 : billableWeightKg * input.deliveryRatePerKg
@@ -67,6 +85,7 @@ export function createOrderSnapshot(input: {
   }
   const snapshot: OrderSnapshotV1 = {
     version: 1,
+    deliveryMode: 'JP_MYANMAR_PER_KG',
     capturedAt: input.capturedAt,
     lines: input.lines.map(line => ({ ...line })),
     currency,
@@ -81,40 +100,130 @@ export function createOrderSnapshot(input: {
   return { ok: true, snapshot, json: JSON.stringify(snapshot) }
 }
 
-/** Strictly parses and recomputes the immutable JSON stored in Orders column T. */
-export function parseOrderSnapshot(json: string): OrderSnapshotV1 | null {
+/** Captures a domestic Japan order before staff selects packing and delivery fee. */
+export function createDomesticOrderSnapshot(input: {
+  capturedAt: string
+  lines: OrderSnapshotLine[]
+  destinationPrefecture: string
+  destinationCity: string
+}): { ok: true; json: string; snapshot: OrderSnapshotV2 } | { ok: false; reason: string } {
+  const prefecture = input.destinationPrefecture.trim()
+  const city = input.destinationCity.trim()
+  if (!input.capturedAt.trim() || !prefecture || !city || !input.lines.length) {
+    return { ok: false, reason: 'domestic_snapshot_metadata_missing' }
+  }
+  const currency = input.lines[0].currency
+  if ((currency !== 'Ks' && currency !== '¥') || !validLines(input.lines, currency)) {
+    return { ok: false, reason: 'domestic_snapshot_line_invalid' }
+  }
+  const goodsSubtotal = subtotal(input.lines)
+  const totalWeightKg = weight(input.lines)
+  const snapshot: OrderSnapshotV2 = {
+    version: 2,
+    deliveryMode: 'JP_DOMESTIC_SIZE',
+    capturedAt: input.capturedAt,
+    lines: input.lines.map(line => ({ ...line })),
+    currency,
+    goodsSubtotal,
+    totalWeightKg,
+    billableWeightKg: Math.ceil(totalWeightKg),
+    deliveryRoute: {
+      origin: 'PENDING_STAFF_SELECTION',
+      destination: prefecture,
+      destinationCity: city,
+      routeCode: 'JP-DOMESTIC-SIZE-PENDING',
+    },
+    destinationPrefecture: prefecture,
+    destinationCity: city,
+    packingType: '',
+    deliveryFee: 0,
+    total: goodsSubtotal,
+  }
+  return { ok: true, snapshot, json: JSON.stringify(snapshot) }
+}
+
+function validLines(lines: OrderSnapshotLine[], currency: Currency): boolean {
+  return lines.length > 0 && lines.every(line =>
+    !!line.sku.trim() && !!line.productName.trim() &&
+    Number.isSafeInteger(line.quantity) && line.quantity > 0 &&
+    Number.isFinite(line.unitPrice) && line.unitPrice > 0 &&
+    Number.isFinite(line.unitWeightKg) && line.unitWeightKg > 0 &&
+    typeof line.sale === 'boolean' && line.currency === currency
+  )
+}
+
+function subtotal(lines: OrderSnapshotLine[]): number {
+  return lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0)
+}
+
+function weight(lines: OrderSnapshotLine[]): number {
+  return lines.reduce((sum, line) => sum + line.quantity * line.unitWeightKg, 0)
+}
+
+/** Strictly parses and recomputes either supported immutable snapshot version. */
+export function parseOrderSnapshot(json: string): OrderSnapshot | null {
   try {
-    const value = JSON.parse(json) as Partial<OrderSnapshotV1>
-    if (value.version !== 1 || !Array.isArray(value.lines) || value.lines.length === 0 ||
+    const value = JSON.parse(json) as Partial<OrderSnapshotV1 & OrderSnapshotV2> & Record<string, unknown>
+    if (!Array.isArray(value.lines) || value.lines.length === 0 ||
         (value.currency !== 'Ks' && value.currency !== '¥') ||
         typeof value.goodsSubtotal !== 'number' || !Number.isFinite(value.goodsSubtotal) ||
         typeof value.totalWeightKg !== 'number' || !Number.isFinite(value.totalWeightKg) ||
-        typeof value.deliveryFee !== 'number' || !Number.isFinite(value.deliveryFee) ||
-        typeof value.deliveryRatePerKg !== 'number' || !Number.isFinite(value.deliveryRatePerKg) || value.deliveryRatePerKg <= 0 ||
         typeof value.billableWeightKg !== 'number' || !Number.isFinite(value.billableWeightKg) ||
+        typeof value.deliveryFee !== 'number' || !Number.isFinite(value.deliveryFee) || value.deliveryFee < 0 ||
         typeof value.total !== 'number' || !Number.isFinite(value.total) ||
-        !value.deliveryRoute || typeof value.deliveryRoute.origin !== 'string' ||
-        typeof value.deliveryRoute.destination !== 'string' || !value.deliveryRoute.destination.trim() ||
-        typeof value.deliveryRoute.routeCode !== 'string' || !value.deliveryRoute.routeCode.trim() ||
-        !value.deliveryRoute.origin.trim() || typeof value.capturedAt !== 'string' || !value.capturedAt.trim()) return null
-    if (value.lines.some(line => !line || typeof line.sku !== 'string' || !line.sku.trim() ||
-        typeof line.productName !== 'string' || !line.productName.trim() ||
-        !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
-        !Number.isFinite(line.unitPrice) || line.unitPrice <= 0 ||
-        !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0 ||
-        (line.currency !== 'Ks' && line.currency !== '¥') || line.currency !== value.currency ||
-        typeof line.sale !== 'boolean')) return null
-    const subtotal = value.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0)
-    const weight = value.lines.reduce((sum, line) => sum + line.quantity * line.unitWeightKg, 0)
-    const billable = Math.ceil(weight)
-    const free = value.currency === '¥' && value.lines.every(line => !line.sale) && subtotal >= 8000
-    const fee = free ? 0 : billable * value.deliveryRatePerKg
-    if (Math.abs(subtotal - value.goodsSubtotal) > 0.000001 ||
-        Math.abs(weight - value.totalWeightKg) > 0.000001 ||
-        billable !== value.billableWeightKg ||
-        Math.abs(fee - value.deliveryFee) > 0.000001 ||
-        Math.abs(subtotal + fee - value.total) > 0.000001) return null
-    return value as OrderSnapshotV1
+        typeof value.capturedAt !== 'string' || !value.capturedAt.trim()) return null
+
+    const lines = value.lines as OrderSnapshotLine[]
+    if (!validLines(lines, value.currency)) return null
+    const computedSubtotal = subtotal(lines)
+    const computedWeight = weight(lines)
+    if (Math.abs(computedSubtotal - value.goodsSubtotal) > 0.000001 ||
+        Math.abs(computedWeight - value.totalWeightKg) > 0.000001 ||
+        Math.ceil(computedWeight) !== value.billableWeightKg) return null
+
+    if (value.version === 1 && value.deliveryMode === 'JP_MYANMAR_PER_KG') {
+      if (typeof value.deliveryRatePerKg !== 'number' || !Number.isFinite(value.deliveryRatePerKg) ||
+          value.deliveryRatePerKg <= 0 || !value.deliveryRoute ||
+          typeof value.deliveryRoute.origin !== 'string' || !value.deliveryRoute.origin.trim() ||
+          typeof value.deliveryRoute.destination !== 'string' || !value.deliveryRoute.destination.trim() ||
+          typeof value.deliveryRoute.routeCode !== 'string' || !value.deliveryRoute.routeCode.trim()) return null
+      const free = value.currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
+      const expectedFee = free ? 0 : value.billableWeightKg * value.deliveryRatePerKg
+      if (Math.abs(expectedFee - value.deliveryFee) > 0.000001 ||
+          Math.abs(computedSubtotal + expectedFee - value.total) > 0.000001) return null
+      return value as unknown as OrderSnapshotV1
+    }
+
+    if (value.version === 2 && value.deliveryMode === 'JP_DOMESTIC_SIZE') {
+      const route = value.deliveryRoute as OrderSnapshotV2['deliveryRoute'] | undefined
+      if (typeof value.destinationPrefecture !== 'string' || !value.destinationPrefecture.trim() ||
+          typeof value.destinationCity !== 'string' || !value.destinationCity.trim() ||
+          !route || typeof route.origin !== 'string' || !route.origin.trim() ||
+          typeof route.destination !== 'string' || route.destination !== value.destinationPrefecture ||
+          typeof route.destinationCity !== 'string' || route.destinationCity !== value.destinationCity ||
+          typeof route.routeCode !== 'string' || !route.routeCode.trim() ||
+          typeof value.packingType !== 'string') return null
+
+      const packingSelected = value.packingType.trim().length > 0
+      if (!packingSelected) {
+        if (route.origin !== 'PENDING_STAFF_SELECTION' ||
+            route.routeCode !== 'JP-DOMESTIC-SIZE-PENDING' ||
+            value.deliveryFee !== 0 || Math.abs(value.total - computedSubtotal) > 0.000001) return null
+      } else {
+        if (!Number.isFinite(value.baseDeliveryFee) || Number(value.baseDeliveryFee) <= 0 ||
+            typeof value.freeDelivery !== 'boolean' ||
+            typeof value.packingSelectedAt !== 'string' || !value.packingSelectedAt.trim() ||
+            route.origin === 'PENDING_STAFF_SELECTION' ||
+            route.routeCode !== 'JP-DOMESTIC-SIZE') return null
+        const freeAllowed = value.currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
+        if (value.freeDelivery && !freeAllowed) return null
+        const expectedFee = value.freeDelivery ? 0 : Number(value.baseDeliveryFee)
+        if (Math.abs(expectedFee - value.deliveryFee) > 0.000001 ||
+            Math.abs(computedSubtotal + expectedFee - value.total) > 0.000001) return null
+      }
+      return value as unknown as OrderSnapshotV2
+    }
+    return null
   } catch {
     return null
   }
