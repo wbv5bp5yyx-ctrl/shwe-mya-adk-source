@@ -26,7 +26,8 @@
   "knowledgeFileCount": 0,
   "channelIntent": {
     "messenger": "enabled_unverified",
-    "telegram": "enabled_unverified"
+    "telegram": "enabled_unverified",
+    "webchatClassic": "delivery_enabled_but_unmanaged_in_draft"
   },
   "escalation": {
     "nativeDeskEnabled": false,
@@ -36,5 +37,6 @@
   "faqFiles": [
     "botpress-snapshot/faqs.json",
     "botpress-snapshot/faqs.md"
-  ]
+  ],
+  "mcpServerNotes": "Google Drive MCP servers are present in the Draft inventory but sign-in is expired; they are not required for the current customer workflow and should not be enabled by default."
 }
