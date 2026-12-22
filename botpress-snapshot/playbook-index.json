@@ -1,0 +1,85 @@
+{
+  "source": "Production Bot Draft",
+  "revision": 1797960375183,
+  "definitionVersion": 2,
+  "playbooks": [
+    {
+      "id": "01M9HY49ZPS667YR864RYE2W2Q",
+      "title": "01 - Product Inquiry",
+      "type": "markdown",
+      "trigger": "Use this playbook for product-name or product-keyword questions about availability, stock, price, description, variant or photo when the customer is not asking to place a new order and is not checking an existing order. Short Burmese keyword messages such as “လက်ဖက်ရှိလား” must still trigger a full Product Name search, then Category fallback only if Product Name has zero matches. Complete product lookup before any no-match handover."
+    },
+    {
+      "id": "01M9HYPK9TJ9CQBP37WW7PM8BR",
+      "title": "02 - Delivery Inquiry",
+      "type": "markdown",
+      "trigger": "Use this playbook for any delivery route, shipping rate, fee, per-kilogram cost or delivery quotation request, including weight-and-quantity calculations when the customer is not yet confirming a new order."
+    },
+    {
+      "id": "01M9HZJPKAPEGCM7A2HZCCK235",
+      "title": "03 - Order & Checkout",
+      "type": "markdown",
+      "trigger": "Use this playbook whenever the customer clearly intends to buy, order or proceed to checkout, including a product name plus quantity or a direct purchase statement. This playbook owns product lookup for purchase intent; complete verified product and delivery checks before order confirmation or staff handover. Also use it when a customer continues after receiving a staff-approved Japan domestic packing-size and delivery-total message."
+    },
+    {
+      "id": "01M9HZQ3PHVTPX23ZR5DPYTPG6",
+      "title": "04 - Payment & Payment Proof",
+      "type": "markdown",
+      "trigger": "Use this playbook for payment instructions, payment method questions, payment made/received status, bank-transfer screenshots, receipts, payment slips, proof submission or verification requests. A payment screenshot is evidence only and never marks an order Paid; staff must verify it."
+    },
+    {
+      "id": "01M9HZTKY9FEX3WJ4EWJ40WD5P",
+      "title": "05 - Preorder & Special Requests",
+      "type": "markdown",
+      "trigger": "Customer က လက်ရှိ Stock မရှိသေးသော ပစ္စည်းကို ကြိုတင်မှာယူလိုခြင်း၊ Preorder စုံစမ်းခြင်း၊ သီးသန့်ပစ္စည်းရှာဖွေပေးရန် တောင်းဆိုခြင်း သို့မဟုတ် အထူးမှာယူမှု ပြုလုပ်လိုခြင်းများအတွက် အသုံးပြုရန်။"
+    },
+    {
+      "id": "01M9HZXF4EGKZY75HDJYTZ17SY",
+      "title": "06 - Human Handover & Customer Support",
+      "type": "markdown",
+      "trigger": "Use this playbook for explicit requests to speak with staff/Admin, complaints, damaged or incorrect orders, missing items, refunds, payment disputes, wholesale enquiries, verified product searches with no match, invalid required product data, and other matters requiring staff judgment. Also use it when Playbook 04 explicitly invokes this playbook after receiving payment evidence so the configured Telegram staff alert can be sent."
+    },
+    {
+      "id": "01M9J03HWF2M0AJ2GQ33X7D70G",
+      "title": "07 - Business FAQ & Store Information",
+      "type": "markdown",
+      "trigger": "Customer က Shwe & Mya ဆိုင်အကြောင်း၊ ဆိုင်ဖွင့်ချိန်၊ ဆက်သွယ်ရန်နည်းလမ်း၊ ဝန်ဆောင်မှုများ၊ ဆိုင်၏အထွေထွေစည်းမျဉ်းများနှင့် မကြာခဏမေးလေ့ရှိသော မေးခွန်းများကို မေးမြန်းသည့်အခါ အသုံးပြုရန်။"
+    },
+    {
+      "id": "01M9J06CCHBC22K5X6J0FETQ9C",
+      "title": "08 - Order Status & Tracking",
+      "type": "markdown",
+      "trigger": "HIGHEST PRIORITY for any customer request to determine whether a previously attempted or confirmed order was registered, or to check an existing order's status, payment, packing, dispatch, delivery or tracking. This includes cases where checkout previously returned an uncertain result or the customer has no staff-assigned Order ID. Always run the dedicated read-only existing-order diagnostic first; do not let generic error recovery or Product Inquiry intercept this request. This is not a new checkout and must never append or change an order."
+    },
+    {
+      "id": "01M9J0A7V2SCZ8KW445EEZ3MC9",
+      "title": "09 - Cancellation & Refund Requests",
+      "type": "markdown",
+      "trigger": "Customer က Order ဖျက်သိမ်းလိုခြင်း၊ Refund တောင်းဆိုခြင်း၊ ငွေပြန်အမ်းပေးရန် မေးမြန်းခြင်း၊ ပစ္စည်းပြန်လဲခြင်း၊ ပစ္စည်းပြန်အပ်ခြင်း သို့မဟုတ် Order Cancellation နှင့်ပတ်သက်သော မေးခွန်းများ မေးမြန်းသည့်အခါ အသုံးပြုရန်။"
+    },
+    {
+      "id": "01M9J0D7FVVA3AS34E8S1ZKNWH",
+      "title": "10 - Product Recommendation & Upselling",
+      "type": "markdown",
+      "trigger": "Use this playbook only when the customer asks for product recommendations, comparisons, alternatives, complementary items or suggestions based on needs, use case or budget. Do not use it to answer details about a specific named product."
+    },
+    {
+      "id": "01M9J0G2FC280BJ485H5A65K0X",
+      "title": "11 - Language & Conversation Handling",
+      "type": "markdown",
+      "trigger": "Customer က မြန်မာ၊ အင်္ဂလိပ် သို့မဟုတ် အခြားဘာသာစကားဖြင့် ဆက်သွယ်သည့်အခါ၊ ဘာသာစကားပြောင်းလဲအသုံးပြုသည့်အခါ၊ စကားဝိုင်းအဆက်အစပ်ကို နားလည်ရန်လိုအပ်သည့်အခါနှင့် မရှင်းလင်းသော မေးခွန်းများကို ပြန်လည်ရှင်းလင်းရန် အသုံးပြုရန်။"
+    },
+    {
+      "id": "01M9J0MZDDJWQEZQGRJPFWTZD4",
+      "title": "12 - စနစ်ချို့ယွင်းမှုနှင့် အစားထိုးကိုင်တွယ်ခြင်း",
+      "type": "markdown",
+      "trigger": "Use this playbook only when a required system, integration, tool or data source actually fails in the current task, returns incomplete or invalid data, times out, or leaves a write result uncertain. Existing-order status requests must first use Playbook 08's read-only diagnostic; use recovery for a failure encountered during that diagnostic, not before it."
+    },
+    {
+      "id": "01MA1WY38D6BTABXTPHA17YN96",
+      "title": "00 - Admin Production Sheet Header Read Test",
+      "type": "markdown",
+      "trigger": "Use this playbook only when the business owner or authorized administrator explicitly requests a read-only Production Google Sheets header check or a read-only product-catalog keyword lookup. This is an internal diagnostic, never a customer workflow."
+    }
+  ]
+}
