@@ -1,3 +1,17 @@
+const JP_PREFECTURES_ = [
+  '北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県',
+  '茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県',
+  '新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県',
+  '静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県',
+  '奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県',
+  '徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県',
+  '熊本県','大分県','宮崎県','鹿児島県','沖縄県'
+];
+
+function isCanonicalJapanesePrefecture_(value) {
+  return JP_PREFECTURES_.indexOf(String(value || '').trim()) !== -1;
+}
+
 function isEligibleDomesticFreeDelivery_(currency, lines, subtotal) {
   return currency === '¥' &&
     Array.isArray(lines) && lines.length > 0 &&
@@ -139,11 +153,13 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
     throw new Error('A different packing type is already saved for this Order ID. Manual review is required.');
   }
 
-  const origin = String(PropertiesService.getScriptProperties().getProperty('JP_ORIGIN_PREFECTURE') || '').trim();
+  const snapshotOrigin = String(snapshot.deliveryRoute && snapshot.deliveryRoute.origin || '').trim();
+  const configuredOrigin = String(PropertiesService.getScriptProperties().getProperty('JP_ORIGIN_PREFECTURE') || '').trim();
+  // Prefer a trusted per-order origin already stored in T; otherwise use the owner-configured fixed origin.
+  const origin = isCanonicalJapanesePrefecture_(snapshotOrigin) ? snapshotOrigin : configuredOrigin;
   const destination = String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
-  if (!origin || !destination) throw new Error('JP_ORIGIN_PREFECTURE or the order destination prefecture is missing.');
-  if (!/^.{1,8}(都|道|府|県)$/.test(origin) || !/^.{1,8}(都|道|府|県)$/.test(destination)) {
-    throw new Error('Origin or destination must be a canonical Japanese prefecture name.');
+  if (!isCanonicalJapanesePrefecture_(origin) || !isCanonicalJapanesePrefecture_(destination)) {
+    throw new Error('A canonical origin and destination prefecture are required. Confirm the dispatch origin source; do not guess.');
   }
 
   let subtotal = 0;
@@ -367,7 +383,7 @@ function diagnosePackingSetup_() {
     ordersAtoTHeadersMatch:expectedOrders.every(function(v,i){return actualOrders[i]===v;}),
     domesticRateSheetExists:!!rates,
     domesticRateHeadersHTMatch:expectedRates.every(function(v,i){return actualRates[i]===v;}),
-    originPrefectureConfigured:!!origin,
+    originPrefectureConfigured:isCanonicalJapanesePrefecture_(origin),
     originPrefecture:origin || null,
     invoiceWorkerUrlApproved:workerUrl==='https://shwe-mya-invoice.tz94s44kjv.workers.dev',
     appsScriptWorkerSecretConfigured:secretConfigured,
