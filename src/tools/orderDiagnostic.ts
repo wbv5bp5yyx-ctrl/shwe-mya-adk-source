@@ -7,7 +7,7 @@ export default new Autonomous.Tool({
     messageSenderPsid: z.string().describe('Exact current @event.tags.message messenger:senderId value, or empty if absent.'),
     userTagPsid: z.string().describe('Exact current @event.tags.user messenger:id value, or empty if absent.'),
     phone: z.string().describe('Exact previously confirmed registered phone number.'),
-    sku: z.string().regex(/^SM-\\d{3}$/i),
+    sku: z.string().regex(/^SM-\d{3}$/i),
     quantity: z.number().int().positive(),
     deliveryDate: z.string().min(1).describe('Exact previously confirmed preferred delivery date.'),
   }),
