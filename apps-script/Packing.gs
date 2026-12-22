@@ -164,7 +164,11 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
   }
 
   const feeResult = getDomesticPackingFee_(rates, origin, destination, option, snapshot.currency);
-  const total = subtotal + feeResult.fee;
+  const freeDelivery = snapshot.currency === '¥' &&
+    snapshot.lines.every(function (line) { return line.sale === false; }) &&
+    subtotal >= 8000;
+  const chargedDeliveryFee = freeDelivery ? 0 : feeResult.fee;
+  const total = subtotal + chargedDeliveryFee;
   if (!Number.isSafeInteger(total)) throw new Error('Order total exceeds the supported amount range.');
 
   snapshot.deliveryRoute = {
@@ -173,13 +177,15 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
     routeCode:'JP-DOMESTIC-SIZE'
   };
   snapshot.packingType = option.label;
-  snapshot.deliveryFee = feeResult.fee;
+  snapshot.baseDeliveryFee = feeResult.fee;
+  snapshot.freeDelivery = freeDelivery;
+  snapshot.deliveryFee = chargedDeliveryFee;
   snapshot.total = total;
   snapshot.packingSelectedAt = new Date().toISOString();
 
   // Only H, I and T are updated. Other order/customer fields remain untouched.
   orders.getRange(rowNumber, col['Delivery Fee'] + 1, 1, 2)
-    .setValues([[feeResult.fee, total]]);
+    .setValues([[chargedDeliveryFee, total]]);
   orders.getRange(rowNumber, col['Order Line Snapshot JSON'] + 1)
     .setValue(JSON.stringify(snapshot));
   SpreadsheetApp.flush();
@@ -196,7 +202,7 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
       '\nTotal: ' + total + ' ' + feeResult.currency +
       '\n' + statusText
   });
-  return {success:true, orderId:orderId, packingType:option.label, deliveryFee:feeResult.fee, total:total, quoteSent:!!(sendResult && sendResult.success)};
+  return {success:true, orderId:orderId, packingType:option.label, deliveryFee:chargedDeliveryFee, total:total, quoteSent:!!(sendResult && sendResult.success)};
 }
 
 function sendOrderQuoteToMessenger_(orderId) {
@@ -256,7 +262,9 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
   if (!snapshot || snapshot.version!==2 || snapshot.deliveryMode!=='JP_DOMESTIC_SIZE' ||
       !snapshot.packingType || !Array.isArray(snapshot.lines) || !snapshot.lines.length ||
       !Number.isSafeInteger(snapshot.goodsSubtotal) ||
-      !Number.isSafeInteger(snapshot.deliveryFee) || !Number.isSafeInteger(snapshot.total) ||
+      !Number.isSafeInteger(snapshot.deliveryFee) || snapshot.deliveryFee<0 ||
+      !Number.isSafeInteger(snapshot.baseDeliveryFee) || snapshot.baseDeliveryFee<=0 ||
+      typeof snapshot.freeDelivery!=='boolean' || !Number.isSafeInteger(snapshot.total) ||
       snapshot.total!==snapshot.goodsSubtotal+snapshot.deliveryFee) {
     return {success:false,authorized:false,reason:'packing_quote_not_ready'};
   }
@@ -289,7 +297,13 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
   let verifiedFee;
   try { verifiedFee=getDomesticPackingFee_(rates,origin,destination,option,snapshot.currency).fee; }
   catch (_) { return {success:false,authorized:false,reason:'delivery_rate_verification_failed'}; }
-  if (verifiedFee!==snapshot.deliveryFee ||
+  const eligibleFreeDelivery = snapshot.currency==='¥' &&
+    snapshot.lines.every(function(line){return line.sale===false;}) &&
+    snapshot.goodsSubtotal>=8000;
+  const expectedChargedFee = eligibleFreeDelivery ? 0 : verifiedFee;
+  if (verifiedFee!==snapshot.baseDeliveryFee ||
+      snapshot.freeDelivery!==eligibleFreeDelivery ||
+      snapshot.deliveryFee!==expectedChargedFee ||
       Number(String(display[col['Subtotal']]||'').replace(/,/g,''))!==snapshot.goodsSubtotal ||
       Number(String(display[col['Delivery Fee']]||'').replace(/,/g,''))!==snapshot.deliveryFee ||
       Number(String(display[col['Total']]||'').replace(/,/g,''))!==snapshot.total) {
