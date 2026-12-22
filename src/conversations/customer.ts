@@ -4,6 +4,7 @@ import lookupProducts from '../tools/productLookup'
 import notifyHandover from '../tools/humanHandover'
 import { createProductImageTool } from '../tools/productImage'
 import quoteDelivery from '../tools/deliveryQuote'
+import lookupDeliveryRate from '../tools/deliveryRateLookup'
 import { createSubmitOrderTool } from '../tools/submitOrder'
 import { createOrderDiagnosticTool } from '../tools/orderDiagnostic'
 import { createOrderStatusTool } from '../tools/orderStatus'
@@ -57,6 +58,7 @@ export default new Conversation({
       loadProductionPlaybook,
       lookupProducts,
       quoteDelivery,
+      lookupDeliveryRate,
       createSubmitOrderTool({ conversationId: conversation.id, confirmationMessageId, messengerPsid: activeMessengerPsid }),
       createOrderDiagnosticTool({ messageSenderPsid: senderPsid, userTagPsid }),
       createOrderStatusTool(activeMessengerPsid),
