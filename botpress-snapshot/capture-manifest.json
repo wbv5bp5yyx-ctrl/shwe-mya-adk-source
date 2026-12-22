@@ -50,5 +50,12 @@
     "continueDomesticOrderAfterPacking",
     "sendProductImageToMessenger",
     "notifyHumanHandover"
-  ]
+  ],
+  "projectLink": {
+    "file": "agent.json",
+    "botId": "fc682b75-20ba-4e5d-990e-162e79243dee",
+    "workspaceId": "wkspace_01M9HX811KXWR2JNK35W4J7X5J",
+    "apiUrl": "https://api.botpress.cloud",
+    "note": "Project metadata only. Does not modify or deploy the Production Bot. Do not run adk deploy without explicit approval."
+  }
 }
