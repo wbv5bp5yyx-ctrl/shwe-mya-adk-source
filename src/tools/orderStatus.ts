@@ -2,13 +2,13 @@ import { Autonomous, configuration, z } from '@botpress/runtime'
 import { createBotpressGoogleSheetsTransactionClient, createBotpressGoogleSheetsTransactions } from '../adapters/botpressGoogleSheetsTransactions'
 import { parseOrderSnapshot } from '../domain/order-snapshot'
 
-export default new Autonomous.Tool({
+export function createOrderStatusTool(messengerPsid: string) {
+  return new Autonomous.Tool({
   name: 'lookupExistingOrderStatus',
   description: 'Read an existing order by exact staff-assigned Order ID from Orders column A and verify the registered phone. Read payment status separately from Payments column B. Never write, change status, generate invoices, or invent packing/tracking fields.',
   input: z.object({
     orderId: z.string().min(1),
     registeredPhone: z.string().min(1),
-    messengerPsid: z.string().optional().describe('Exact current Messenger PSID if available; never guess or substitute.'),
   }),
   output: z.object({
     status: z.enum(['matched', 'packing_pending', 'not_found', 'staff_check']),
@@ -20,7 +20,7 @@ export default new Autonomous.Tool({
     trackingAvailable: z.boolean().optional(),
     reason: z.string().optional(),
   }),
-  handler: async ({ orderId, registeredPhone, messengerPsid }) => {
+  handler: async ({ orderId, registeredPhone }) => {
     const client = createBotpressGoogleSheetsTransactionClient()
     let matches
     try {
@@ -47,7 +47,7 @@ export default new Autonomous.Tool({
     if (!normalizedPhone || rowPhone !== normalizedPhone) {
       return { status: 'staff_check' as const, reason: 'registered_phone_mismatch' }
     }
-    const psid = (messengerPsid || '').trim()
+    const psid = messengerPsid.trim()
     if (psid && String(row[17] ?? '').trim() !== psid) {
       return { status: 'staff_check' as const, reason: 'messenger_identity_mismatch' }
     }
@@ -106,4 +106,5 @@ export default new Autonomous.Tool({
       trackingAvailable: false,
     }
   },
-})
+  })
+}
