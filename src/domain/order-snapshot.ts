@@ -219,6 +219,7 @@ export function parseOrderSnapshot(json: string): OrderSnapshot | null {
         const freeAllowed = value.currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
         if (value.freeDelivery && !freeAllowed) return null
         if (lines.some(line => line.sale ? line.priceSource !== 'staff_confirmed_sale' : line.priceSource !== 'retail_price')) return null
+        if (lines.some(line => line.sale ? line.priceSource !== 'staff_confirmed_sale' : line.priceSource !== 'retail_price')) return null
         const expectedFee = value.freeDelivery ? 0 : Number(value.baseDeliveryFee)
         if (Math.abs(expectedFee - value.deliveryFee) > 0.000001 ||
             Math.abs(computedSubtotal + expectedFee - value.total) > 0.000001) return null
