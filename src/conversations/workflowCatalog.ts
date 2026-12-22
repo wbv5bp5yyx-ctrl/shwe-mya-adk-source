@@ -39,4 +39,4 @@ export const productionPlaybookInstructions = playbooks.map((playbook) => [
   ...(playbook.trigger.useWhen ?? []).map((item) => `USE WHEN: ${item}`),
   ...(playbook.trigger.doNotUseWhen ?? []).map((item) => `DO NOT USE WHEN: ${item}`),
   decodeBasicEntities(playbook.body.text),
-].join('\\n')).join('\\n\\n---\\n\\n')
+].join('\n')).join('\n\n---\n\n')
