@@ -1,9 +1,9 @@
 node_modules/
 dist/
+.test-dist/
+.adk/
 .env
 .env.*
 !.env.example
 agent.local.json
-agent.json
 *.log
-.test-dist/
