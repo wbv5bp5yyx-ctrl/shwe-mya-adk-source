@@ -17,8 +17,8 @@ export default new Autonomous.Tool({
   description: 'Calculate a delivery quote only after re-reading every exact SKU from Products and reading the active Delivery Rate A:F table once. Never accept model-supplied prices or weights. Do not expose weight calculations to customers. Japan domestic orders require staff packing selection, not per-kilogram quoting.',
   input: z.object({
     deliveryMode: z.enum(['JP_DOMESTIC_SIZE', 'JP_MYANMAR_PER_KG']).describe('Use domestic packing mode for Japan domestic shipments; per-kilogram mode only for Japan-to-Myanmar.'),
-    origin: z.string().describe('Exact Delivery Rate route origin. For per-kg orders it must be Japan.'),
-    destination: z.string().describe('Exact Delivery Rate route destination; this may be a Myanmar city such as Yangon.'),
+    origin: z.string().optional().describe('Required only for per-kilogram mode; exact Delivery Rate origin.'),
+    destination: z.string().optional().describe('Required only for per-kilogram mode; exact Delivery Rate destination such as Yangon.'),
     lines: z.array(z.object({
       sku: z.string().regex(/^SM-\d{3}$/i),
       quantity: z.number().int().positive(),
@@ -36,8 +36,11 @@ export default new Autonomous.Tool({
     if (deliveryMode === 'JP_DOMESTIC_SIZE') {
       return { status: 'staff_packing_required' }
     }
-    if (deliveryMode === 'JP_MYANMAR_PER_KG' && /(myanmar|မြန်မာ)/i.test(origin)) {
+    if (deliveryMode === 'JP_MYANMAR_PER_KG' && origin && /(myanmar|မြန်မာ)/i.test(origin)) {
       return { status: 'redirect', reason: 'S_AND_M_STORE' }
+    }
+    if (!origin?.trim() || !destination?.trim()) {
+      return { status: 'staff_check', reason: 'per_kg_route_missing' }
     }
     if (!/(japan|ဂျပန်|日本)/i.test(origin)) {
       return { status: 'staff_check', reason: 'unsupported_delivery_mode' }
