@@ -6,7 +6,6 @@ export function createProductImageTool(messengerPsid: string) {
   description: 'Send the exact matched product image to the current Messenger customer. Call only after one SKU is resolved and a valid current Messenger sender ID is available. Never expose Drive URLs or retry an uncertain send.',
   input: z.object({
     sku: z.string().regex(/^SM-\d{3}$/i).describe('Exact SKU from the freshly read Products row.'),
-    psid: z.string().regex(/^\d{5,30}$/).describe('Current Messenger user ID from the active conversation; never guess or substitute another identifier.'),
   }),
   output: z.object({
     success: z.boolean(),
@@ -15,7 +14,7 @@ export function createProductImageTool(messengerPsid: string) {
   }),
   handler: async ({ sku }) => {
     const psid = messengerPsid.trim()
-    if (!/^\\d{5,30}$/.test(psid)) return { success: false, status: 'not_configured' as const, retryAllowed: false }
+    if (!/^\d{5,30}$/.test(psid)) return { success: false, status: 'not_configured' as const, retryAllowed: false }
     const key = secrets.IMAGE_API_KEY
     const base = configuration.invoiceWorkerBaseUrl
     if (!key || !base) {
