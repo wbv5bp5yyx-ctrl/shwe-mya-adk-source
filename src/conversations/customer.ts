@@ -3,6 +3,7 @@ import { productionPlaybookInstructions } from './workflowCatalog'
 import lookupProducts from '../tools/productLookup'
 import notifyHandover from '../tools/humanHandover'
 import sendProductImage from '../tools/productImage'
+import quoteDelivery from '../tools/deliveryQuote'
 
 const customerInstructions = `
 You are the customer-facing assistant for Shwe & Mya.
@@ -32,7 +33,7 @@ export default new Conversation({
   handler: async ({ execute }) => {
     await execute({
       instructions: customerInstructions,
-      tools: [lookupProducts, notifyHandover, sendProductImage],
+      tools: [lookupProducts, quoteDelivery, notifyHandover, sendProductImage],
     })
   },
 })
