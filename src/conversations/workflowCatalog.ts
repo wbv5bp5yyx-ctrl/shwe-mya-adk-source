@@ -1,3 +1,5 @@
+import agent from '../../botpress-snapshot/agent-instructions.json'
+import faqs from '../../botpress-snapshot/faqs.json'
 import product from '../../botpress-snapshot/playbooks/01-product-inquiry.json'
 import delivery from '../../botpress-snapshot/playbooks/02-delivery-inquiry.json'
 import checkout from '../../botpress-snapshot/playbooks/03-order-checkout.json'
@@ -40,3 +42,31 @@ export const productionPlaybookInstructions = playbooks.map((playbook) => [
   ...(playbook.trigger.doNotUseWhen ?? []).map((item) => `DO NOT USE WHEN: ${item}`),
   decodeBasicEntities(playbook.body.text),
 ].join('\n')).join('\n\n---\n\n')
+
+type AgentInstructions = {
+  instructions: {
+    identity: { role: string; scope: string }
+    communication: { aiDisclosure: boolean; greeting: string; responseLength: string; tone: string; customTone: string }
+    memory: { enabled: boolean }
+    safety: { errorRecovery: string; guardrails: string }
+  }
+}
+
+const productionAgent = agent as AgentInstructions
+
+export const productionAgentInstructions = [
+  productionAgent.instructions.identity.role && `Role: ${productionAgent.instructions.identity.role}`,
+  productionAgent.instructions.identity.scope && `Scope: ${productionAgent.instructions.identity.scope}`,
+  `AI disclosure required: ${productionAgent.instructions.communication.aiDisclosure}`,
+  `Greeting: ${productionAgent.instructions.communication.greeting}`,
+  `Tone: ${productionAgent.instructions.communication.tone}`,
+  `Response length: ${productionAgent.instructions.communication.responseLength}`,
+  productionAgent.instructions.communication.customTone,
+  `Persistent memory enabled: ${productionAgent.instructions.memory.enabled}. Do not create cross-conversation personal memory.`,
+  productionAgent.instructions.safety.errorRecovery,
+  productionAgent.instructions.safety.guardrails,
+].filter(Boolean).join('\\n\\n')
+
+export const productionFaqInstructions = (faqs as Array<{ question: string; answer: string }>).map(
+  faq => `## ${faq.question}\\n${faq.answer}`,
+).join('\\n\\n')
