@@ -92,7 +92,7 @@ function findUniqueOrderById_(sheet, orderId, orderCol) {
   return matches[0].getRow();
 }
 
-function getDomesticPackingFee_(sheet, origin, destination, option, expectedCurrency) {
+function getDomesticPackingFee_(sheet, origin, destinationPrefecture, destinationCity, option, expectedCurrency) {
   const expectedHeaders = [
     '発送元','都道府県','地域','60サイズ(税込)','80サイズ(税込)',
     '100サイズ(税込)','120サイズ(税込)','140サイズ(税込)',
@@ -109,13 +109,16 @@ function getDomesticPackingFee_(sheet, origin, destination, option, expectedCurr
   if (lastRow < 2) throw new Error('Delivery Rate sheet has no domestic rate rows.');
   const rows = sheet.getRange(2, 8, lastRow - 1, 13).getDisplayValues(); // H:T
   const matches = rows.filter(function (row) {
+    // H = dispatch origin, I = destination prefecture, J = destination city.
     return String(row[0] || '').trim() === origin &&
-      String(row[1] || '').trim() === destination;
+      String(row[1] || '').trim() === destinationPrefecture &&
+      String(row[2] || '').trim() === destinationCity;
   });
   if (matches.length !== 1) {
+    const routeLabel = origin + ' → ' + destinationPrefecture + ' / ' + destinationCity;
     throw new Error(matches.length === 0
-      ? 'No exact domestic rate row for ' + origin + ' → ' + destination + '.'
-      : 'Duplicate domestic rate rows for ' + origin + ' → ' + destination + '.');
+      ? 'No exact domestic rate row for ' + routeLabel + '.'
+      : 'Duplicate domestic rate rows for ' + routeLabel + '.');
   }
   const row = matches[0];
   const currency = String(row[10] || '').trim(); // R
@@ -167,13 +170,14 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
   }
 
   const snapshotOrigin = String(snapshot.deliveryRoute && snapshot.deliveryRoute.origin || '').trim();
-  // H (発送元) is the trusted dispatch-origin source in Delivery Rate; I (都道府県) is the customer destination prefecture.
+  // H (発送元) is the dispatch origin; I (都道府県) is the destination prefecture; J (地域) contains the destination city name.
   const origin = isCanonicalJapanesePrefecture_(snapshotOrigin)
     ? snapshotOrigin
     : getUniqueDomesticOriginPrefecture_(rates);
-  const destination = String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
-  if (!isCanonicalJapanesePrefecture_(origin) || !isCanonicalJapanesePrefecture_(destination)) {
-    throw new Error('Delivery Rate H must contain one canonical dispatch prefecture and the order must have a canonical destination prefecture.');
+  const destinationPrefecture = String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
+  const destinationCity = String(snapshot.destinationCity || snapshot.deliveryRoute && snapshot.deliveryRoute.destinationCity || '').trim();
+  if (!isCanonicalJapanesePrefecture_(origin) || !isCanonicalJapanesePrefecture_(destinationPrefecture) || !destinationCity) {
+    throw new Error('Delivery Rate H must contain one canonical dispatch prefecture and the order must include a destination prefecture and city.');
   }
 
   let subtotal = 0;
@@ -200,15 +204,17 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
     throw new Error('Letter Pack is limited to 4 kg. Select a parcel size instead.');
   }
 
-  const feeResult = getDomesticPackingFee_(rates, origin, destination, option, snapshot.currency);
+  const feeResult = getDomesticPackingFee_(rates, origin, destinationPrefecture, destinationCity, option, snapshot.currency);
   const freeDelivery = isEligibleDomesticFreeDelivery_(snapshot.currency, snapshot.lines, subtotal);
   const chargedDeliveryFee = freeDelivery ? 0 : feeResult.fee;
   const total = subtotal + chargedDeliveryFee;
   if (!Number.isSafeInteger(total)) throw new Error('Order total exceeds the supported amount range.');
 
+  snapshot.destinationCity = destinationCity;
   snapshot.deliveryRoute = {
     origin:origin,
-    destination:destination,
+    destination:destinationPrefecture,
+    destinationCity:destinationCity,
     routeCode:'JP-DOMESTIC-SIZE'
   };
   snapshot.packingType = option.label;
@@ -326,15 +332,16 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
   }
   const option=packingOptionByLabel_(snapshot.packingType);
   const origin=String(snapshot.deliveryRoute && snapshot.deliveryRoute.origin || '').trim();
-  const destination=String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
+  const destinationPrefecture=String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
+  const destinationCity=String(snapshot.destinationCity || snapshot.deliveryRoute && snapshot.deliveryRoute.destinationCity || '').trim();
   if (!option || !isCanonicalJapanesePrefecture_(origin) ||
-      !isCanonicalJapanesePrefecture_(destination)) {
+      !isCanonicalJapanesePrefecture_(destinationPrefecture) || !destinationCity) {
     return {success:false,authorized:false,reason:'packing_route_missing_or_noncanonical'};
   }
   const rates=ss.getSheetByName('Delivery Rate');
   if (!rates) return {success:false,authorized:false,reason:'delivery_rate_sheet_missing'};
   let verifiedFee;
-  try { verifiedFee=getDomesticPackingFee_(rates,origin,destination,option,snapshot.currency).fee; }
+  try { verifiedFee=getDomesticPackingFee_(rates,origin,destinationPrefecture,destinationCity,option,snapshot.currency).fee; }
   catch (_) { return {success:false,authorized:false,reason:'delivery_rate_verification_failed'}; }
   const eligibleFreeDelivery = isEligibleDomesticFreeDelivery_(snapshot.currency, snapshot.lines, snapshot.goodsSubtotal);
   const expectedChargedFee = eligibleFreeDelivery ? 0 : verifiedFee;
