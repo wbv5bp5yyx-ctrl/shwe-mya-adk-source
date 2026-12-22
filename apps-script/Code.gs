@@ -989,6 +989,7 @@ function findActivePaymentProofOrder_(ss, psid) {
     const allowedPacking = ['60 Size','80 Size','100 Size','120 Size','140 Size','160 Size','170 Size','Letter Pack Light','Letter Pack Plus'];
     if (!isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.origin) ||
         !isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.destination) ||
+        !String(snapshot.destinationCity || '').trim() ||
         !String(snapshot.deliveryRoute.routeCode || '').trim() ||
         !allowedPacking.includes(snapshot.packingType) ||
         !Number.isSafeInteger(snapshot.baseDeliveryFee) || snapshot.baseDeliveryFee <= 0 ||
@@ -1033,7 +1034,7 @@ function findActivePaymentProofOrder_(ss, psid) {
     let verifiedBaseFee;
     try {
       verifiedBaseFee = getDomesticPackingFee_(
-        rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination,
+        rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination, snapshot.destinationCity,
         option, snapshot.currency
       ).fee;
     } catch (_) {
@@ -1780,7 +1781,8 @@ function getVerifiedInvoiceData_(payload) {
           !String(snapshot.deliveryRoute.routeCode || '').trim() ||
           !allowedPacking.includes(snapshot.packingType) ||
           !isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.origin) ||
-          !isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.destination)) {
+          !isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.destination) ||
+          !String(snapshot.destinationCity || '').trim()) {
         return { success: false, authorized: false, reason: 'domestic_packing_or_prefecture_missing' };
       }
     } else if (!String(snapshot.deliveryRoute.origin || '').trim() ||
@@ -1844,7 +1846,7 @@ function getVerifiedInvoiceData_(payload) {
       let verifiedDomesticFee;
       try {
         verifiedDomesticFee = getDomesticPackingFee_(
-          rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination,
+          rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination, snapshot.destinationCity,
           packingOption, snapshot.currency
         ).fee;
       } catch (_) {
