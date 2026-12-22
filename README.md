@@ -25,19 +25,20 @@ CLI and Runtime are pinned independently. The 3.0 prerelease line is intentional
 
 ## ADK implementation
 
-The full playbooks remain in `botpress-snapshot/playbooks/`. The conversation receives a compact trigger index and loads the full relevant playbook on demand, reducing per-turn context size. Global instructions and the six structured FAQs are loaded into the customer conversation.
+The full playbooks remain in `botpress-snapshot/playbooks/`. The conversation receives a compact customer-facing trigger index and loads ADK-native instructions for the selected playbook on demand. The internal Admin Header Test is retained in the capture but excluded from customer routing. Legacy Botpress tool references are replaced by the ADK tool contracts. Global instructions and the six structured FAQs are loaded into the customer conversation.
 
-Nine ADK tools are exposed:
+Ten ADK tools are exposed:
 
 1. Load full Production playbook by exact ID.
 2. Product lookup.
-3. Delivery quote.
-4. Idempotent order submission.
-5. Read-only order diagnostic.
-6. Read-only order/payment status.
-7. Domestic packing continuation.
-8. Private product image delivery.
-9. Fixed human handover notification.
+3. Basket delivery quote.
+4. Route-only delivery rate lookup.
+5. Idempotent order submission.
+6. Read-only order diagnostic.
+7. Read-only order/payment status.
+8. Domestic packing continuation.
+9. Private product image delivery.
+10. Fixed human handover notification.
 
 Key workflow rules implemented in source:
 
@@ -65,10 +66,10 @@ Google Sheets, Messenger and Telegram integration dependencies/configuration are
 
 ## Validation status
 
-- Adapter regression tests have been added for 40-row scans, candidate-only reads, exact row rereads, expiry normalization, sale-item image availability, domestic snapshot v2 and blank-PSID duplicate lookup.
+- Adapter regression tests cover 40-row scans, candidate-only reads, exact row rereads, expiry normalization, sale-item image availability, domestic snapshot v2, blank-PSID duplicate lookup, exact delivery-rate lookup and ADK playbook routing without legacy tools.
 - The tests and TypeScript typecheck have **not** been run.
-- `.github/workflows/validate-adk-source.yml` is a manual source-only workflow to generate/commit the lockfile, run adapter tests and typecheck, then run `adk check`, `adk build` and `adk export --no-config`.
-- The workflow has not been run. No lockfile, ADK archive, clean Account B import or end-to-end validation exists yet.
+- `.github/workflows/validate-adk-source.yml` runs on migration-branch pushes or manual dispatch. It is intended to generate/commit the lockfile, verify CLI/Runtime pins, run adapter tests and typecheck, then run `adk check`, `adk build` and `adk export --no-config`.
+- GitHub Actions created validation runs but each failed before any job step appeared; the connector returned no runner logs. The npm cache-before-lockfile issue was removed, but the workflow still has not executed its steps. No lockfile, ADK archive, clean Account B import or end-to-end validation exists yet.
 - No Production Bot publish, Production Sheet write, Apps Script deploy, Cloudflare deploy, Messenger/Telegram send, payment test or live order test was performed.
 
 See [`docs/ADK2-RECONSTRUCTION-STATUS.md`](docs/ADK2-RECONSTRUCTION-STATUS.md) for detailed blockers and next validation steps.
