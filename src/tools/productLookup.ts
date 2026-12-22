@@ -1,6 +1,6 @@
 import { Autonomous, configuration, z } from '@botpress/runtime'
 import { createBotpressGoogleSheetsReaders } from '../adapters/botpressGoogleSheets'
-import { toCustomerProductCard } from '../domain/customer-product'
+import { toCustomerProductInquiryCard } from '../domain/customer-product'
 
 function yangonDate(): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -88,12 +88,8 @@ export default new Autonomous.Tool({
       }
     }
 
-    const projected = toCustomerProductCard(rows[0], yangonDate())
-    if (projected.status !== 'ready') {
-      return projected.status === 'staff_check'
-        ? { status: 'staff_check', reason: projected.reason }
-        : projected
-    }
+    const projected = toCustomerProductInquiryCard(rows[0], yangonDate())
+    if (projected.status !== 'matched') return projected
     const p = projected.product
     return {
       status: 'matched',
@@ -106,9 +102,13 @@ export default new Autonomous.Tool({
         variant: p.variant,
         retailPrice: p.retailPrice,
         currency: p.currency,
-        stock: p.stock,
-        expiryDate: p.expiryDate || undefined,
-        imageAvailable: !!p.imageUrl,
+        priceStatus: p.priceStatus,
+        priceReason: p.priceReason,
+        stockStatus: p.stockStatus,
+        stockQuantity: p.stockQuantity,
+        expiryStatus: p.expiryStatus,
+        expiryDate: p.expiryDate,
+        imageAvailable: p.imageAvailable,
       }],
     }
   },
