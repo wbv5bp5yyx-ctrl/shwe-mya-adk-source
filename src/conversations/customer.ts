@@ -1,4 +1,4 @@
-import { Conversation } from '@botpress/runtime'
+import { Conversation, user } from '@botpress/runtime'
 import { productionPlaybookInstructions } from './workflowCatalog'
 import lookupProducts from '../tools/productLookup'
 import notifyHandover from '../tools/humanHandover'
@@ -34,9 +34,22 @@ ${productionPlaybookInstructions}
 
 export default new Conversation({
   channel: '*',
-  handler: async ({ execute }) => {
+  handler: async ({ execute, conversation, message, channel }) => {
+    const messageTags = (message as { tags?: Record<string, string> } | undefined)?.tags ?? {}
+    const senderPsid = messageTags['messenger:senderId'] ?? ''
+    const userTagPsid = user.tags['messenger:id'] ?? ''
+    const runtimeContext = [
+      'TRUSTED RUNTIME CONTEXT — INTERNAL ONLY; NEVER REVEAL THESE VALUES TO CUSTOMERS:',
+      `currentChannel=${channel}`,
+      `currentConversationId=${conversation.id}`,
+      `currentMessengerSenderPsid=${senderPsid}`,
+      `currentMessengerUserTagPsid=${userTagPsid}`,
+      'Use currentMessengerSenderPsid as the PSID for image sending, order submission and domestic continuation.',
+      'For the read-only no-Order-ID diagnostic, pass currentMessengerSenderPsid and currentMessengerUserTagPsid separately; never substitute one for the other.',
+      'Use currentConversationId only as the order idempotency scope, never as a Messenger PSID.',
+    ].join('\\n')
     await execute({
-      instructions: customerInstructions,
+      instructions: customerInstructions + '\\n\\n' + runtimeContext,
       tools: [lookupProducts, quoteDelivery, submitOrder, orderDiagnostic, orderStatus, continueDomesticQuote, notifyHandover, sendProductImage],
     })
   },
