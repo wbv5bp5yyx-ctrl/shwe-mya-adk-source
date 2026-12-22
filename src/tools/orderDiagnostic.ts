@@ -38,7 +38,7 @@ export function createOrderDiagnosticTool(context: { messageSenderPsid: string; 
         orderSearch?: {
           performed?: boolean
           matches?: Array<{
-            orderId?: string; products?: string; quantity?: string; total?: string; status?: string
+            orderId?: string; products?: string; quantity?: string; total?: string; currency?: string; status?: string
             createdAt?: string; preferredDeliveryDate?: string; preferredDeliveryTime?: string
           }>
           manualReviewRowNumbers?: number[]
@@ -62,6 +62,7 @@ export function createOrderDiagnosticTool(context: { messageSenderPsid: string; 
         products: String(match.products || ''),
         quantity: String(match.quantity || ''),
         total: String(match.total || ''),
+        currency: String(match.currency || ''),
         status: String(match.status || ''),
         createdAt: String(match.createdAt || ''),
         preferredDeliveryDate: String(match.preferredDeliveryDate || ''),
