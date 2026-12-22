@@ -498,25 +498,26 @@ configs.forEach(config => {
       }
     }
 
+    let keyboard = null;
+    if (config.name === 'Orders') {
+      keyboard = buildPackingKeyboard_(row[col['Order ID']], row[col['Order Line Snapshot JSON']]);
+    }
+    const domesticPackingPending = config.name === 'Orders' && !!keyboard;
+
     const lines = config.fields.map(h => {
+      if (domesticPackingPending && h === 'Delivery Fee') {
+        return 'Delivery Fee: Pending staff packing selection';
+      }
+      if (domesticPackingPending && h === 'Total') {
+        return 'Provisional Total (goods only): ' + (String(row[col['Subtotal']] || '').trim() || '-');
+      }
       const value = row[col[h]];
       return h + ': ' + (String(value || '').trim() || '-');
     });
 
-    const message =
-      (config.name === 'Orders'
-        ? '🛍 NEW ORDER'
-        : '💳 PAYMENT REVIEW REQUIRED') +
-      '\n\n' + lines.join('\n');
-
-    let keyboard = null;
-
-    if (config.name === 'Orders') {
-      keyboard = buildPackingKeyboard_(row[col['Order ID']], row[col['Order Line Snapshot JSON']]);
-      if (keyboard) {
-        lines.push('Packing: Staff selection required');
-        lines.push('Letter Pack Light: thickness ≤3cm and weight ≤4kg; Letter Pack Plus: thickness >3cm and weight ≤4kg. Staff button selection confirms thickness eligibility.');
-      }
+    if (domesticPackingPending) {
+      lines.push('Packing: Staff selection required');
+      lines.push('Letter Pack Light: thickness ≤3cm and weight ≤4kg; Letter Pack Plus: thickness >3cm and weight ≤4kg. Staff button selection confirms thickness eligibility.');
     }
 
     if (config.name === 'Payments') {
@@ -550,6 +551,12 @@ configs.forEach(config => {
         ]
       ];
     }
+
+    const message =
+      (config.name === 'Orders'
+        ? '🛍 NEW ORDER'
+        : '💳 PAYMENT REVIEW REQUIRED') +
+      '\n\n' + lines.join('\n');
 
     sendStaffTelegram_(message, keyboard);
 
