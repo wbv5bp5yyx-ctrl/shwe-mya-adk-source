@@ -44,7 +44,10 @@ The 13 workflow groups are:
 ## ADK source changes already staged
 
 - src/conversations/workflowCatalog.ts retains all 13 captured JSON playbooks, exposes a compact trigger index, and supports on-demand full-playbook loading. Global Production instructions and six FAQs are included in the conversation context.
-- src/conversations/customer.ts uses the compact routing index and local playbook loader, then exposes product lookup, delivery quote, idempotent order submission, read-only order diagnostic/status, domestic packing continuation, product image and fixed handover tools. PSID and conversation identifiers are injected from trusted runtime context in closures rather than accepted as model arguments.
+- src/conversations/customer.ts uses the compact routing index and local playbook loader, then exposes nine ADK tools: playbook loader, product lookup, delivery quote, idempotent order submission, read-only order diagnostic, read-only order/payment status, domestic packing continuation, private product image and fixed human handover.
+- Trusted message sender/user PSIDs must agree before recipient-bound actions. Conversation ID and confirmation message ID are captured in closures for idempotency; they are not model-supplied arguments.
+- Expiry dates accept D.M.YYYY, D/M/YYYY, D-M-YYYY and ISO YYYY-MM-DD, validate real Gregorian dates, display as DD.MM.YYYY, and store ISO in order snapshots. Blank expiry remains non-blocking.
+- Product inquiry keeps image availability when price or expiry needs staff confirmation; checkout remains strict. Promotion H=Yes/blank/invalid never receives an invented price and is routed to Admin. PSID and conversation identifiers are injected from trusted runtime context in closures rather than accepted as model arguments.
 - src/tools/productLookup.ts performs a Product Name-first lookup, Category fallback after zero Product Name matches, exact-SKU lookup, and safe ambiguous-variant projection.
 - src/tools/productImage.ts calls the private Worker image endpoint using the dedicated image API key and refuses retries after uncertain sends.
 - src/tools/humanHandover.ts sends only the fixed human_handover event to Apps Script and refuses retries after uncertain outcomes.
@@ -60,7 +63,9 @@ The 13 workflow groups are:
 5. The source-level domestic quote contract is now reconciled: Worker /send-order-total calls Apps Script get_order_quote_for_messenger and validates the returned trusted quote. This is code inspection only; no deployed Worker/Apps Script versions or Messenger sends have been verified.
 6. Reconcile the full 113-tool snapshot against the minimal ADK tools actually required. Install and configure only required integrations on the destination bot; ADK integration configuration is Cloud-side, not declared in agent.config.ts.
 7. Generate and commit package-lock.json from the exact package pins, then run adapter tests, TypeScript typecheck, adk check, adk build, adk export --no-config, and a clean-account adk import validation.
-8. Verify imported source can recreate the agent without deploying or connecting live customer channels. Do not treat an archive import as channel or Cloud data migration.
+8. Capture the current Production model/defaultModels selection; it was not surfaced by the available read-only metadata calls and is intentionally not guessed in agent.config.ts.
+9. Decide the safe Account B project-link/bootstrap path. No agent.json binding to Production was created; adk check/export may require a destination-account link or a safe unlinked-project workflow.
+10. Verify imported source can recreate the agent without deploying or connecting live customer channels. Do not treat an archive import as channel or Cloud data migration.
 
 ## Safety boundary
 
