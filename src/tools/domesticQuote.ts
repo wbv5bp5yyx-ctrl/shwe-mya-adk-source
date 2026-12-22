@@ -26,7 +26,7 @@ export default new Autonomous.Tool({
   }),
   handler: async ({ channel, messengerPsid }) => {
     const psid = messengerPsid.trim()
-    if (!/messenger/i.test(channel) || !/^\\d{5,30}$/.test(psid)) {
+    if (!/messenger/i.test(channel) || !/^\d{5,30}$/.test(psid)) {
       return { status: 'staff_check' as const, reason: 'messenger_channel_or_psid_unavailable' }
     }
     const client = createBotpressGoogleSheetsTransactionClient()
