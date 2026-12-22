@@ -65,7 +65,7 @@ function createInvoiceAfterPayment_(
   const currentStatus = String(display[paymentCol['Invoice Status']] || '').trim().toUpperCase();
   const existingKey = String(display[paymentCol['Invoice File Key']] || '').trim();
 
-  if (!paymentId || !orderId) throw new Error('Payment ID and staff-assigned Order ID are required.');
+  if (!paymentId || !orderId) throw new Error('Payment ID and automatically generated Order ID are required.');
   if (existingKey) {
     if (['GENERATED - PENDING MESSENGER', 'SENT', 'DELIVERY UNCERTAIN'].includes(currentStatus)) {
       if (currentStatus === 'DELIVERY UNCERTAIN') {
