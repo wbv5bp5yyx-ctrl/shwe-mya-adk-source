@@ -131,7 +131,7 @@ export function toCustomerProductInquiryCard(
   const stock = stockStatus(row.stock)
   const stockQuantity = typeof row.stock === 'number'
     ? row.stock
-    : typeof row.stock === 'string' && /^\\d+$/.test(row.stock.trim())
+    : typeof row.stock === 'string' && /^\d+$/.test(row.stock.trim())
       ? Number(row.stock.trim())
       : undefined
 
@@ -145,7 +145,7 @@ export function toCustomerProductInquiryCard(
       : promotion === 'staff_check'
         ? 'promotion_status_unverified'
         : 'retail_price_or_currency_unverified'
-  const imageAvailable = /^https?:\\/\\//i.test(row.imageUrl.trim())
+  const imageAvailable = /^https?:\/\//i.test(row.imageUrl.trim())
 
   return {
     status: 'matched',
