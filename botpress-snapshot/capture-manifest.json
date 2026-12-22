@@ -39,11 +39,12 @@
     "botpress-snapshot/faqs.md"
   ],
   "mcpServerNotes": "Google Drive MCP servers are present in the Draft inventory but sign-in is expired; they are not required for the current customer workflow and should not be enabled by default.",
-  "adkToolCount": 9,
+  "adkToolCount": 10,
   "adkTools": [
     "loadProductionPlaybook",
     "lookupShweMyaProducts",
-    "quoteDeliveryBasket",
+    "quoteVerifiedDelivery",
+    "lookupDeliveryRate",
     "submitConfirmedOrder",
     "readOnlyOrderDiagnostic",
     "lookupExistingOrderStatus",
