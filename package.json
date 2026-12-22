@@ -2,14 +2,22 @@
   "name": "shwe-mya-adk-source",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test:adapters": "bash scripts/test-adapters.sh"
+    "test:adapters": "bash scripts/test-adapters.sh",
+    "adk:version": "adk --version",
+    "adk:check": "adk check",
+    "adk:build": "adk build",
+    "adk:export": "adk export --no-config"
   },
   "dependencies": {
-    "@botpress/runtime": "latest"
+    "@botpress/runtime": "2.0.7"
   },
   "devDependencies": {
-    "typescript": "latest"
+    "@botpress/adk-cli": "2.0.6",
+    "typescript": "5.9.3"
   }
 }
