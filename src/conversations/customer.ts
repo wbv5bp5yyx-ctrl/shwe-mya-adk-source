@@ -47,7 +47,7 @@ export default new Conversation({
     state.hasGreeted = true
     const messageTags = (message as { tags?: Record<string, string> } | undefined)?.tags ?? {}
     const senderPsid = messageTags['messenger:senderId'] ?? ''
-    const userTagPsid = user.tags['messenger:id'] ?? ''
+    const userTagPsid = (user.tags as Record<string, string>)['messenger:id'] ?? ''
 
     // Trusted identities are captured in closures and never exposed as model-supplied tool arguments.
     const tools = [
