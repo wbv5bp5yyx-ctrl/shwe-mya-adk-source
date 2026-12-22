@@ -370,7 +370,7 @@ function generateUniqueOrderId_(ordersSheet, orderIdColumn) {
   );
 
   for (let attempt = 0; attempt < 20; attempt++) {
-    const suffix = Utilities.getUuid().replace(/-/g, '').substring(0, 12).toUpperCase();
+    const suffix = Utilities.getUuid().replace(/-/g, '').slice(-12).toUpperCase();
     const candidate = 'SM-' + datePart + '-' + suffix;
     if (!existingIds.has(candidate)) return candidate;
   }
