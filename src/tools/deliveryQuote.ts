@@ -1,0 +1,87 @@
+import { Autonomous, configuration, z } from '@botpress/runtime'
+import { createBotpressGoogleSheetsReaders } from '../adapters/botpressGoogleSheets'
+import { toCustomerProductCard } from '../domain/customer-product'
+import { quoteBasketWithDelivery } from '../services/deliveryQuote'
+
+function currentYangonDate(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Yangon',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+}
+
+export default new Autonomous.Tool({
+  name: 'quoteVerifiedDelivery',
+  description: 'Calculate a delivery quote only after re-reading every exact SKU from Products and reading the active Delivery Rate A:F table once. Never accept model-supplied prices or weights. Do not expose weight calculations to customers. Japan domestic orders require staff packing selection, not per-kilogram quoting.',
+  input: z.object({
+    origin: z.string().describe('Customer-confirmed dispatch country/region.'),
+    destination: z.string().describe('Customer-confirmed destination country/region.'),
+    lines: z.array(z.object({
+      sku: z.string().regex(/^SM-\\d{3}$/i),
+      quantity: z.number().int().positive(),
+    })).min(1).max(100),
+  }),
+  output: z.object({
+    status: z.string(),
+    currency: z.string().optional(),
+    goodsSubtotal: z.number().optional(),
+    deliveryFee: z.number().optional(),
+    total: z.number().optional(),
+    reason: z.string().optional(),
+  }),
+  handler: async ({ origin, destination, lines }) => {
+    if (/japan/i.test(origin) && /japan/i.test(destination)) {
+      return { status: 'staff_packing_required' }
+    }
+    const readers = createBotpressGoogleSheetsReaders({
+      spreadsheetId: configuration.productSpreadsheetId,
+      productsSheetName: 'Products',
+      deliverySheetName: 'Delivery Rate',
+    })
+    const verifiedLines = []
+    for (const line of lines) {
+      const read = await readers.products.findByExactSku(line.sku)
+      if (!read.ok) return { status: 'staff_check', reason: `product_read_${read.reason}` }
+      if (read.rows.length !== 1) return { status: 'staff_check', reason: 'sku_missing_or_duplicated' }
+      const row = read.rows[0]
+      const product = toCustomerProductCard(row, currentYangonDate())
+      if (product.status !== 'ready') {
+        return product.status === 'staff_check'
+          ? { status: 'staff_check', reason: product.reason }
+          : { status: product.status }
+      }
+      const stock = typeof row.stock === 'number' ? row.stock : Number(String(row.stock).trim())
+      if (!Number.isSafeInteger(stock) || stock < line.quantity) {
+        return { status: 'out_of_stock', reason: 'requested_quantity_exceeds_verified_stock' }
+      }
+      if (row.weightKg === null || !Number.isFinite(row.weightKg) || row.weightKg <= 0) {
+        return { status: 'staff_check', reason: 'product_weight_unverified' }
+      }
+      verifiedLines.push({
+        quantity: line.quantity,
+        unitPrice: product.product.retailPrice,
+        currency: product.product.currency,
+        sale: false,
+        unitWeightKg: row.weightKg,
+      })
+    }
+
+    const quote = await quoteBasketWithDelivery({
+      reader: readers.deliveryRates,
+      origin,
+      destination,
+      lines: verifiedLines,
+    })
+    if (quote.status === 'redirect') return { status: 'redirect', reason: 'S_AND_M_STORE' }
+    if (quote.status !== 'quoted') return { status: 'staff_check', reason: quote.reason }
+    return {
+      status: 'quoted',
+      currency: quote.basket.currency,
+      goodsSubtotal: quote.basket.goodsSubtotal,
+      deliveryFee: quote.basket.deliveryFee,
+      total: quote.basket.total,
+    }
+  },
+})
