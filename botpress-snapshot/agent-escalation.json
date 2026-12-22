@@ -1,0 +1,12 @@
+{
+  "source": "draft",
+  "revision": 1797960375183,
+  "escalation": {
+    "enabled": false,
+    "rules": "The escalation policy setting is disabled. Never use any native Botpress Desk handoff, ticket-transfer, conversation-pause or conversation-close action. Staff must be notified only through the existing Telegram notification procedure in Playbook 06, while the AI remains active. The built-in handoff capability remains listed in the platform's tool registry, but it is intentionally not referenced by any Draft instruction or playbook. Keep it unreferenced and keep escalation disabled. Staff notifications must use only the Telegram notification procedure in Playbook 06. Staff notifications must use only the existing Playbook 06 Telegram notification tool while the AI remains active.",
+    "procedure": "Do not use native Desk handoff, pause, transfer, or close the customer conversation. For staff-notification cases, Playbook 06 calls the existing Telegram notification tool exactly once. Keep the AI active and continue replying.",
+    "handoffMessage": "ဒီကိစ္စကို Admin ထံ လွှဲပြောင်းပေးရန် ဆောင်ရွက်နေပါတယ်ရှင့်။ Admin က ဆက်လက်ကူညီပေးနိုင်ရန် ခဏစောင့်ပေးပါနော်။",
+    "agentJoinedMessage": "",
+    "sessionEndedMessage": ""
+  }
+}
