@@ -16,7 +16,6 @@ export interface CustomerProductCard {
   currency: 'Ks' | '¥'
   stock: 'in_stock'
   imageUrl: string
-  weightKg: number
   expiryDate: string
 }
 
@@ -72,7 +71,6 @@ export function toCustomerProductCard(
       currency: price.currency,
       stock: 'in_stock',
       imageUrl,
-      weightKg: row.weightKg,
       expiryDate: row.expiryDate,
     },
   }
