@@ -198,7 +198,8 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
     chat_id: callback.message.chat.id,
     text:'📦 PACKING SAVED\nOrder ID: ' + orderId +
       '\nPacking: ' + option.label +
-      '\nDelivery Fee: ' + feeResult.fee + ' ' + feeResult.currency +
+      '\nDelivery Fee: ' + chargedDeliveryFee + ' ' + feeResult.currency +
+      (freeDelivery ? ' (Free delivery eligibility confirmed)' : '') +
       '\nTotal: ' + total + ' ' + feeResult.currency +
       '\n' + statusText
   });
