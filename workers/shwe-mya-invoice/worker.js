@@ -183,12 +183,12 @@ async function sendOrderTotalToMessenger(env, requestData) {
     return quote.currency === "¥" ? "¥" + formatted : formatted + " Ks";
   };
   const message =
-    "Shwe & Mya — အော်ဒါကျသင့်ငွေ အတည်ပြုချက်\\n\\n" +
-    "Order ID: " + orderId + "\\n" +
-    "ထုပ်ပိုးအရွယ်အစား: " + quote.packingType + "\\n" +
-    "ပစ္စည်းဖိုး: " + money(quote.goodsSubtotal) + "\\n" +
-    "ပို့ဆောင်ခ: " + money(quote.deliveryFee) + "\\n" +
-    "စုစုပေါင်းကျသင့်ငွေ: " + money(quote.total) + "\\n\\n" +
+    "Shwe & Mya — အော်ဒါကျသင့်ငွေ အတည်ပြုချက်\n\n" +
+    "Order ID: " + orderId + "\n" +
+    "ထုပ်ပိုးအရွယ်အစား: " + quote.packingType + "\n" +
+    "ပစ္စည်းဖိုး: " + money(quote.goodsSubtotal) + "\n" +
+    "ပို့ဆောင်ခ: " + money(quote.deliveryFee) + "\n" +
+    "စုစုပေါင်းကျသင့်ငွေ: " + money(quote.total) + "\n\n" +
     "ငွေပေးချေမှု ဆက်လုပ်ရန် ဒီ Messenger စကားဝိုင်းမှာ “ဆက်လုပ်ပါ” လို့ ပြန်ပို့ပေးပါရှင့်။";
 
   try {
