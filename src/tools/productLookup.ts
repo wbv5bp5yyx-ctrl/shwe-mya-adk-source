@@ -1,16 +1,8 @@
 import { Autonomous, configuration, z } from '@botpress/runtime'
 import { createBotpressGoogleSheetsReaders } from '../adapters/botpressGoogleSheets'
 import { toCustomerProductInquiryCard } from '../domain/customer-product'
+import { currentYangonDate } from '../domain/catalog'
 
-function yangonDate(): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Yangon',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-  return parts
-}
 
 export default new Autonomous.Tool({
   name: 'lookupShweMyaProducts',
@@ -88,7 +80,7 @@ export default new Autonomous.Tool({
       }
     }
 
-    const projected = toCustomerProductInquiryCard(rows[0], yangonDate())
+    const projected = toCustomerProductInquiryCard(rows[0], currentYangonDate())
     if (projected.status !== 'matched') return projected
     const p = projected.product
     return {
