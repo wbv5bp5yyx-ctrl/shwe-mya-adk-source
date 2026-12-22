@@ -36,6 +36,7 @@ export default new Autonomous.Tool({
     address: z.string().min(1),
     preferredDeliveryDate: z.string().min(1),
     preferredDeliveryTime: z.string().min(1),
+    deliveryMode: z.enum(['JP_DOMESTIC_SIZE', 'JP_MYANMAR_PER_KG']),
     origin: z.string().min(1),
     destination: z.string().min(1),
     destinationPrefecture: z.string().optional(),
@@ -101,7 +102,7 @@ export default new Autonomous.Tool({
     let goodsSubtotal: number
     let deliveryFee: number
     let total: number
-    const isDomesticJapan = /japan/i.test(input.origin) && /japan/i.test(input.destination)
+    const isDomesticJapan = input.deliveryMode === 'JP_DOMESTIC_SIZE'
 
     if (isDomesticJapan) {
       if (!input.destinationPrefecture?.trim() || !input.destinationCity?.trim()) {
@@ -119,7 +120,7 @@ export default new Autonomous.Tool({
       deliveryFee = 0
       total = goodsSubtotal
     } else {
-      if (!(/japan/i.test(input.origin) && /myanmar/i.test(input.destination))) {
+      if (input.deliveryMode !== 'JP_MYANMAR_PER_KG' || !(/japan/i.test(input.origin) && /myanmar/i.test(input.destination))) {
         return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'unsupported_delivery_mode' }
       }
       const quote = await quoteBasketWithDelivery({
