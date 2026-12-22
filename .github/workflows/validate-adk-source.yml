@@ -1,6 +1,9 @@
 name: Validate ADK 2.0 source and create portable archive
 
 on:
+  push:
+    branches:
+      - adk2-full-workflow-reconstruction-2026-12-23
   workflow_dispatch:
 
 permissions:
@@ -43,7 +46,9 @@ jobs:
       - name: Install exact locked dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Verify independent ADK CLI pin
+      - name: Verify independently pinned ADK CLI and Runtime versions
+        run: npm run verify:versions
+      - name: Verify ADK CLI executable version
         run: npm run adk:version
 
       - name: Run offline adapter tests
