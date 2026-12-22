@@ -39,7 +39,8 @@ export function toCustomerProductCard(
     return { status: 'staff_check', reason: 'product_identity_unverified' }
   }
 
-  const expired = isExpired(row.expiryDate, yangonDate)
+  // A blank expiry cell is allowed; only a present but invalid date needs staff verification.
+  const expired = row.expiryDate.trim() ? isExpired(row.expiryDate, yangonDate) : false
   if (expired === null) return { status: 'staff_check', reason: 'expiry_date_unverified' }
   if (expired) return { status: 'expired' }
 
@@ -57,10 +58,6 @@ export function toCustomerProductCard(
   if (!price || price.price <= 0) {
     return { status: 'staff_check', reason: 'retail_price_or_currency_unverified' }
   }
-  if (row.weightKg === null || !Number.isFinite(row.weightKg) || row.weightKg <= 0) {
-    return { status: 'staff_check', reason: 'product_weight_unverified' }
-  }
-
   const imageUrl = /^https?:\/\//i.test(row.imageUrl.trim()) ? row.imageUrl.trim() : ''
 
   return {
