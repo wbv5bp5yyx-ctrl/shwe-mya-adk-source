@@ -19,6 +19,8 @@ export default new Autonomous.Tool({
     query: z.string().optional().describe('Customer product name or keyword.'),
     sku: z.string().optional().describe('Exact SKU if the customer supplied one.'),
     rowNumber: z.number().int().min(2).max(1000).optional().describe('Internal row number returned with a disambiguation candidate; use only after the customer selects that candidate.'),
+    selectedName: z.string().optional().describe('Exact candidate name selected by the customer; required with rowNumber.'),
+    selectedVariant: z.string().optional().describe('Exact candidate variant selected by the customer; required with rowNumber.'),
   }),
   output: z.object({
     status: z.string(),
@@ -27,7 +29,7 @@ export default new Autonomous.Tool({
     candidates: z.array(z.any()).optional(),
     reason: z.string().optional(),
   }),
-  handler: async ({ query, sku, rowNumber }) => {
+  handler: async ({ query, sku, rowNumber, selectedName, selectedVariant }) => {
     const reader = createBotpressGoogleSheetsReaders({
       spreadsheetId: configuration.productSpreadsheetId,
       productsSheetName: 'Products',
@@ -43,6 +45,10 @@ export default new Autonomous.Tool({
       const selected = await reader.findByRowNumber(rowNumber)
       if (!selected.ok) return { status: 'staff_check', reason: `selected_row_read_${selected.reason}` }
       if (selected.rows.length !== 1) return { status: 'staff_check', reason: 'selected_row_unavailable' }
+      if (!selectedName?.trim() || !selectedVariant?.trim() ||
+          selected.rows[0].name !== selectedName.trim() || selected.rows[0].variant !== selectedVariant.trim()) {
+        return { status: 'staff_check', reason: 'selected_variant_row_mismatch' }
+      }
       rows = selected.rows
       source = 'selected_variant'
     } else if (isSku) {
