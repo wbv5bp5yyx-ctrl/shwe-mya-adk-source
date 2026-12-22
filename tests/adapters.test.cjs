@@ -6,7 +6,7 @@ const { GoogleSheetsOrderStore, GoogleSheetsOrderSnapshotReader, GoogleSheetsPay
 const { quoteDelivery } = require('../.test-dist/src/domain/delivery.js')
 const { calculateBasket } = require('../.test-dist/src/domain/checkout.js')
 const { createOrderSnapshot, createDomesticOrderSnapshot, parseOrderSnapshot } = require('../.test-dist/src/domain/order-snapshot.js')
-const { toCustomerProductCard } = require('../.test-dist/src/domain/customer-product.js')
+const { toCustomerProductCard, toCustomerProductInquiryCard } = require('../.test-dist/src/domain/customer-product.js')
 const { normalizeExpiryDate, isExpired } = require('../.test-dist/src/domain/catalog.js')
 const { buildVerifiedInvoiceFromSheets } = require('../.test-dist/src/services/verifiedInvoice.js')
 
@@ -94,6 +94,21 @@ test('blank expiry and missing weight do not block product inquiry display', () 
   }, '2026-12-23')
   assert.equal(result.status, 'ready')
   assert.equal(result.product.expiryDate, '')
+})
+
+test('sale item inquiry hides price but keeps safe image availability for handover', () => {
+  const result = toCustomerProductInquiryCard({
+    sku: 'SM-064', name: 'ငါးနုသန်းခြောက်', description: '', category: 'ငါးခြောက်',
+    variant: '10သား', retailPrice: 990, wholesalePrice: 700, promotion: 'Yes',
+    stock: 5, imageUrl: 'https://drive.google.com/file/d/private/view',
+    weightKg: null, currency: '¥', expiryDate: '12.2.2027',
+  }, '2026-12-23')
+  assert.equal(result.status, 'matched')
+  assert.equal(result.product.priceStatus, 'staff_check')
+  assert.equal(result.product.retailPrice, undefined)
+  assert.equal(result.product.imageAvailable, true)
+  assert.equal(result.product.stockQuantity, 5)
+  assert.equal(result.product.expiryDate, '12.02.2027')
 })
 
 test('domestic Japan snapshot v2 is valid before and after staff packing selection', () => {
