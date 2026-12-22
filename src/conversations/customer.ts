@@ -1,5 +1,5 @@
-import { Conversation, user } from '@botpress/runtime'
-import { productionAgentInstructions, productionFaqInstructions, productionPlaybookInstructions } from './workflowCatalog'
+import { Conversation, user, z } from '@botpress/runtime'
+import { productionAgentInstructions, productionFaqInstructions, productionGreeting, productionPlaybookInstructions } from './workflowCatalog'
 import lookupProducts from '../tools/productLookup'
 import notifyHandover from '../tools/humanHandover'
 import { createProductImageTool } from '../tools/productImage'
@@ -40,8 +40,19 @@ ${productionPlaybookInstructions}
 
 export default new Conversation({
   channel: '*',
-  handler: async ({ execute, conversation, message, channel, type }) => {
+  state: z.object({ hasGreeted: z.boolean().default(false) }),
+  handler: async ({ execute, conversation, message, channel, type, state }) => {
     if (type !== 'message') return
+    let greetingWasSent = false
+    if (!state.hasGreeted) {
+      state.hasGreeted = true
+      try {
+        await conversation.send({ type: 'text', payload: { text: productionGreeting } })
+        greetingWasSent = true
+      } catch {
+        // Do not retry an uncertain welcome send; let the AI provide the response instead.
+      }
+    }
     const messageTags = (message as { tags?: Record<string, string> } | undefined)?.tags ?? {}
     const senderPsid = messageTags['messenger:senderId'] ?? ''
     const userTagPsid = user.tags['messenger:id'] ?? ''
@@ -59,7 +70,9 @@ export default new Conversation({
     ]
 
     await execute({
-      instructions: customerInstructions,
+      instructions: greetingWasSent
+        ? customerInstructions + '\\n\\nThe configured welcome greeting was already sent in this conversation. Do not repeat it.'
+        : customerInstructions,
       tools,
     })
   },
