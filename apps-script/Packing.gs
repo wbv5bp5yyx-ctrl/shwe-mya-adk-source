@@ -59,6 +59,18 @@ function findUniqueOrderById_(sheet, orderId, orderCol) {
 }
 
 function getDomesticPackingFee_(sheet, origin, destination, option, expectedCurrency) {
+  const expectedHeaders = [
+    '発送元','都道府県','地域','60サイズ(税込)','80サイズ(税込)',
+    '100サイズ(税込)','120サイズ(税込)','140サイズ(税込)',
+    '160サイズ(税込)','170サイズ(税込)','Currency',
+    'レターパックライト（3cm以下・4kg以下）',
+    'レターパックプラス（3cm超・4kg以下）'
+  ];
+  const actualHeaders = sheet.getRange(1, 8, 1, 13).getDisplayValues()[0]
+    .map(function (value) { return String(value || '').trim(); });
+  if (actualHeaders.some(function (value, index) { return value !== expectedHeaders[index]; })) {
+    throw new Error('Delivery Rate H:T headers do not match the approved domestic-rate schema.');
+  }
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) throw new Error('Delivery Rate sheet has no domestic rate rows.');
   const rows = sheet.getRange(2, 8, lastRow - 1, 13).getDisplayValues(); // H:T
@@ -242,10 +254,31 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
   try {snapshot=JSON.parse(String(values[col['Order Line Snapshot JSON']]||''));}
   catch(_){return {success:false,authorized:false,reason:'snapshot_invalid'};}
   if (!snapshot || snapshot.version!==2 || snapshot.deliveryMode!=='JP_DOMESTIC_SIZE' ||
-      !snapshot.packingType || !Number.isSafeInteger(snapshot.goodsSubtotal) ||
+      !snapshot.packingType || !Array.isArray(snapshot.lines) || !snapshot.lines.length ||
+      !Number.isSafeInteger(snapshot.goodsSubtotal) ||
       !Number.isSafeInteger(snapshot.deliveryFee) || !Number.isSafeInteger(snapshot.total) ||
       snapshot.total!==snapshot.goodsSubtotal+snapshot.deliveryFee) {
     return {success:false,authorized:false,reason:'packing_quote_not_ready'};
+  }
+  let verifiedSubtotal=0;
+  let verifiedWeight=0;
+  for (let index=0; index<snapshot.lines.length; index++) {
+    const line=snapshot.lines[index];
+    if (!line || !String(line.sku||'').trim() || !String(line.productName||'').trim() ||
+        !Number.isSafeInteger(line.quantity) || line.quantity<=0 ||
+        !Number.isSafeInteger(line.unitPrice) || line.unitPrice<=0 ||
+        !Number.isFinite(line.unitWeightKg) || line.unitWeightKg<=0 ||
+        line.currency!==snapshot.currency || typeof line.sale!=='boolean') {
+      return {success:false,authorized:false,reason:'snapshot_line_invalid'};
+    }
+    verifiedSubtotal += line.quantity * line.unitPrice;
+    verifiedWeight += line.quantity * line.unitWeightKg;
+  }
+  if (verifiedSubtotal!==snapshot.goodsSubtotal ||
+      Math.abs(verifiedWeight-snapshot.totalWeightKg)>0.000001 ||
+      Math.ceil(verifiedWeight)!==snapshot.billableWeightKg ||
+      ((snapshot.packingType==='Letter Pack Light' || snapshot.packingType==='Letter Pack Plus') && verifiedWeight>4)) {
+    return {success:false,authorized:false,reason:'snapshot_totals_or_letter_pack_weight_invalid'};
   }
   const option=packingOptionByLabel_(snapshot.packingType);
   const origin=String(snapshot.deliveryRoute && snapshot.deliveryRoute.origin || '').trim();
