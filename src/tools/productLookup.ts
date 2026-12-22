@@ -39,7 +39,13 @@ export default new Autonomous.Tool({
     let rows
     let source = 'name'
 
-    if (isSku) {
+    if (rowNumber !== undefined) {
+      const selected = await reader.findByRowNumber(rowNumber)
+      if (!selected.ok) return { status: 'staff_check', reason: `selected_row_read_${selected.reason}` }
+      if (selected.rows.length !== 1) return { status: 'staff_check', reason: 'selected_row_unavailable' }
+      rows = selected.rows
+      source = 'selected_variant'
+    } else if (isSku) {
       const result = await reader.findByExactSku(exactSku)
       if (!result.ok) return { status: 'staff_check', reason: `sku_search_${result.reason}` }
       if (result.rows.length !== 1) {
