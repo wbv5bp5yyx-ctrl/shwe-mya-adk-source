@@ -1,5 +1,5 @@
 import { Conversation, user, z } from '@botpress/runtime'
-import { productionAgentInstructions, productionFaqInstructions, productionGreeting, productionPlaybookInstructions } from './workflowCatalog'
+import { productionAgentInstructions, productionFaqInstructions, productionPlaybookInstructions } from './workflowCatalog'
 import lookupProducts from '../tools/productLookup'
 import notifyHandover from '../tools/humanHandover'
 import { createProductImageTool } from '../tools/productImage'
@@ -63,7 +63,7 @@ export default new Conversation({
 
     await execute({
       instructions: isFirstCustomerMessage
-        ? customerInstructions + '\\n\\nThis is the first customer message. Include the configured welcome greeting exactly once before answering the question.'
+        ? customerInstructions + '\n\nThis is the first customer message. Include the configured welcome greeting exactly once before answering the question.'
         : customerInstructions,
       tools,
     })
