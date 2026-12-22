@@ -1,6 +1,7 @@
 import { Autonomous, configuration, secrets, z } from '@botpress/runtime'
 
-export default new Autonomous.Tool({
+export function createProductImageTool(messengerPsid: string) {
+  return new Autonomous.Tool({
   name: 'sendProductImageToMessenger',
   description: 'Send the exact matched product image to the current Messenger customer. Call only after one SKU is resolved and a valid current Messenger sender ID is available. Never expose Drive URLs or retry an uncertain send.',
   input: z.object({
@@ -12,7 +13,9 @@ export default new Autonomous.Tool({
     status: z.enum(['sent', 'already_sent', 'failed', 'unknown', 'not_configured']),
     retryAllowed: z.boolean(),
   }),
-  handler: async ({ sku, psid }) => {
+  handler: async ({ sku }) => {
+    const psid = messengerPsid.trim()
+    if (!/^\\d{5,30}$/.test(psid)) return { success: false, status: 'not_configured' as const, retryAllowed: false }
     const key = secrets.IMAGE_API_KEY
     const base = configuration.invoiceWorkerBaseUrl
     if (!key || !base) {
@@ -47,4 +50,5 @@ export default new Autonomous.Tool({
       return { success: false, status: 'unknown' as const, retryAllowed: false }
     }
   },
-})
+  })
+}
