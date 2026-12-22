@@ -1,0 +1,77 @@
+{
+  "publishedDefinitionStatus": "available",
+  "channels": [
+    {
+      "id": "edge-webchat",
+      "title": "Webchat (New)",
+      "liveStatus": "configured_but_disabled",
+      "draftIntent": "disabled",
+      "publishedIntent": "disabled",
+      "draftLiveDrift": false,
+      "draftShareLinkAllowed": false,
+      "publishedShareLinkAllowed": false,
+      "managedIn": "update_webchat_access"
+    },
+    {
+      "id": "webchat",
+      "title": "Webchat (Classic)",
+      "liveStatus": "delivery_enabled",
+      "draftIntent": "unmanaged",
+      "publishedIntent": "unmanaged",
+      "operationalVerification": "unverified"
+    },
+    {
+      "id": "whatsapp",
+      "title": "WhatsApp",
+      "liveStatus": "not_installed",
+      "draftIntent": "unmanaged",
+      "publishedIntent": "unmanaged"
+    },
+    {
+      "id": "telegram",
+      "title": "Telegram",
+      "liveStatus": "delivery_enabled",
+      "draftIntent": "enabled",
+      "publishedIntent": "enabled",
+      "draftLiveDrift": false,
+      "operationalVerification": "unverified"
+    },
+    {
+      "id": "instagram",
+      "title": "Instagram",
+      "liveStatus": "not_installed",
+      "draftIntent": "unmanaged",
+      "publishedIntent": "unmanaged"
+    },
+    {
+      "id": "messenger",
+      "title": "Messenger",
+      "liveStatus": "delivery_enabled",
+      "draftIntent": "enabled",
+      "publishedIntent": "enabled",
+      "draftLiveDrift": false,
+      "operationalVerification": "unverified"
+    },
+    {
+      "id": "slack",
+      "title": "Slack",
+      "liveStatus": "not_installed",
+      "draftIntent": "unmanaged",
+      "publishedIntent": "unmanaged"
+    },
+    {
+      "id": "twilio",
+      "title": "Twilio",
+      "liveStatus": "not_installed",
+      "draftIntent": "unmanaged",
+      "publishedIntent": "unmanaged"
+    },
+    {
+      "id": "gmail",
+      "title": "Gmail",
+      "liveStatus": "not_installed",
+      "draftIntent": "unmanaged",
+      "publishedIntent": "unmanaged"
+    }
+  ]
+}
