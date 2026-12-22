@@ -43,14 +43,33 @@ export default new Autonomous.Tool({
       if (body.success !== true || body.event !== 'read_only_order_diagnostic') {
         return { status: 'staff_review' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, reason: body.reason || 'diagnostic_not_confirmed' }
       }
-      const matches = body.orderSearch?.matches
-      if (Array.isArray(matches) && matches.length === 1) {
-        return { status: 'matched' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, orderSearch: body.orderSearch }
+      if (body.headerCheck?.matches !== true || body.psidCheck?.tagsMatch !== true ||
+          body.psidCheck?.metaActivityVerified !== true || body.orderSearch?.performed !== true) {
+        return { status: 'staff_review' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, reason: 'diagnostic_gate_incomplete' }
       }
-      if (Array.isArray(matches) && matches.length === 0) {
-        return { status: 'no_match' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, orderSearch: body.orderSearch }
+      const rawMatches = body.orderSearch?.matches
+      const manualRows = body.orderSearch?.manualReviewRowNumbers
+      const safeMatches = Array.isArray(rawMatches) ? rawMatches.map((match: any) => ({
+        orderId: String(match.orderId || ''),
+        products: String(match.products || ''),
+        quantity: String(match.quantity || ''),
+        total: String(match.total || ''),
+        status: String(match.status || ''),
+        createdAt: String(match.createdAt || ''),
+        preferredDeliveryDate: String(match.preferredDeliveryDate || ''),
+        preferredDeliveryTime: String(match.preferredDeliveryTime || ''),
+      })) : []
+      const safeOrderSearch = { performed: true, matchCount: safeMatches.length, matches: safeMatches }
+      if (Array.isArray(manualRows) && manualRows.length > 0) {
+        return { status: 'staff_review' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, orderSearch: safeOrderSearch, reason: 'manual_review_rows_present' }
       }
-      return { status: 'staff_review' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, orderSearch: body.orderSearch }
+      if (safeMatches.length === 1) {
+        return { status: 'matched' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, orderSearch: safeOrderSearch }
+      }
+      if (safeMatches.length === 0) {
+        return { status: 'no_match' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, orderSearch: safeOrderSearch }
+      }
+      return { status: 'staff_review' as const, headerCheck: body.headerCheck, psidCheck: body.psidCheck, orderSearch: safeOrderSearch }
     } catch {
       // A timeout is not evidence that the read completed. Do not retry automatically.
       return { status: 'failed' as const, reason: 'diagnostic_result_unknown_do_not_retry' }
