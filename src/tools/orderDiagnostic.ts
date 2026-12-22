@@ -1,11 +1,10 @@
 import { Autonomous, configuration, secrets, z } from '@botpress/runtime'
 
-export default new Autonomous.Tool({
+export function createOrderDiagnosticTool(context: { messageSenderPsid: string; userTagPsid: string }) {
+  return new Autonomous.Tool({
   name: 'readOnlyOrderDiagnostic',
   description: 'Run the Worker-protected read-only diagnostic for an existing Messenger order that has no staff-assigned Order ID yet. Pass the exact two current Messenger PSID event tags separately; never substitute or guess either value. This tool never writes or sends messages.',
   input: z.object({
-    messageSenderPsid: z.string().describe('Exact current @event.tags.message messenger:senderId value, or empty if absent.'),
-    userTagPsid: z.string().describe('Exact current @event.tags.user messenger:id value, or empty if absent.'),
     phone: z.string().describe('Exact previously confirmed registered phone number.'),
     sku: z.string().regex(/^SM-\d{3}$/i),
     quantity: z.number().int().positive(),
@@ -19,6 +18,8 @@ export default new Autonomous.Tool({
     reason: z.string().optional(),
   }),
   handler: async (input) => {
+    const messageSenderPsid = context.messageSenderPsid
+    const userTagPsid = context.userTagPsid
     const key = secrets.IMAGE_API_KEY
     const base = configuration.invoiceWorkerBaseUrl
     if (!key || !base) return { status: 'failed' as const, reason: 'diagnostic_endpoint_not_configured' }
@@ -26,7 +27,7 @@ export default new Autonomous.Tool({
       const response = await fetch(new URL('/botpress/secure', base), {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'X-API-Key': key },
-        body: JSON.stringify({ action: 'read_only_order_diagnostic', ...input }),
+        body: JSON.stringify({ action: 'read_only_order_diagnostic', ...input, messageSenderPsid, userTagPsid }),
         signal: AbortSignal.timeout(30000),
       })
       const body = await response.json().catch(() => null) as {
@@ -75,4 +76,5 @@ export default new Autonomous.Tool({
       return { status: 'failed' as const, reason: 'diagnostic_result_unknown_do_not_retry' }
     }
   },
-})
+  })
+}
