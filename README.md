@@ -59,7 +59,7 @@ The following values are intentionally not committed:
 - `IMAGE_API_KEY` (maps to the Worker binding `BOTPRESS_IMAGE_API_KEY`)
 - `appsScriptWebAppUrl` configuration
 
-The Botpress tool-inspection API hides the existing Apps Script Web App URL. The current Production LLM model/defaultModels selection was not exposed by available read-only metadata and is not guessed. No `agent.json` link to Production was added.
+The Botpress tool-inspection API hides the existing Apps Script Web App URL. The current Production LLM model/defaultModels selection was not exposed by available read-only metadata and is not guessed. `agent.json` now links this source project to the existing Production Bot for ADK CLI operations. This is project metadata only; it did not modify or deploy the Bot. Never run `adk deploy` without separate explicit approval.
 
 Google Sheets, Messenger and Telegram integration dependencies/configuration are Cloud-side and must be set up separately in the destination account. ADK archive import does not migrate channel connections, integration credentials/configuration, Tables rows, Knowledge data or Conversations.
 
