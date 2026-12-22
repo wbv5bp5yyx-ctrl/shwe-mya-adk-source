@@ -5,7 +5,7 @@ export type PromotionStatus = "sale" | "non_sale" | "staff_check";
 export interface ProductRow {
   sku: string; name: string; description: string; category: string; variant: string;
   retailPrice: number | null; wholesalePrice: number | null; promotion: string;
-  stock: unknown; imageUrl: string; weightKg: number | null; currency: string; expiryDate: string;
+  stock: unknown; imageUrl: string; weightKg: number | null; currency: string; expiryDate: string; rowNumber?: number;
 }
 
 export function parseCurrency(value: string): Currency | null {
