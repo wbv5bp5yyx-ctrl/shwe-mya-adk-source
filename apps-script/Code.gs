@@ -140,7 +140,11 @@ function maybeHandleReadOnlyOrderDiagnostic_(e) {
         let snapshot;
         try { snapshot = JSON.parse(snapshotText); }
         catch (_) { manualReviewRows.push(index+2); return; }
-        if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.lines)) {
+        const supportedSnapshot = snapshot && Array.isArray(snapshot.lines) && (
+          (snapshot.version === 1 && (!snapshot.deliveryMode || snapshot.deliveryMode === 'JP_MYANMAR_PER_KG')) ||
+          (snapshot.version === 2 && snapshot.deliveryMode === 'JP_DOMESTIC_SIZE')
+        );
+        if (!supportedSnapshot) {
           manualReviewRows.push(index+2); return;
         }
         const lineMatch = snapshot.lines.some(function(line){
