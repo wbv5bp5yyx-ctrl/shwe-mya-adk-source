@@ -1758,7 +1758,7 @@ function getVerifiedInvoiceData_(payload) {
       snapshot.deliveryMode === 'JP_DOMESTIC_SIZE';
     const legacyPerKgOrder = !!snapshot &&
       snapshot.version === 1 &&
-      snapshot.deliveryMode === 'JP_MYANMAR_PER_KG';
+      (!snapshot.deliveryMode || snapshot.deliveryMode === 'JP_MYANMAR_PER_KG');
 
     if (!snapshot || (!domesticSizeOrder && !legacyPerKgOrder) ||
         !Array.isArray(snapshot.lines) || snapshot.lines.length < 1 || snapshot.lines.length > 100 ||
@@ -1816,9 +1816,15 @@ function getVerifiedInvoiceData_(payload) {
         return { success: false, authorized: false, reason: 'domestic_free_delivery_or_base_fee_invalid' };
       }
       expectedDeliveryFee = eligibleDomesticFreeDelivery ? 0 : snapshot.baseDeliveryFee;
-    } else {
-      // Japan → Myanmar per-kilogram routes always charge the verified A:F rate.
+    } else if (snapshot.deliveryMode === 'JP_MYANMAR_PER_KG') {
+      // New Japan → Myanmar per-kilogram orders always charge the verified A:F rate.
       expectedDeliveryFee = billableWeightKg * snapshot.deliveryRatePerKg;
+    } else {
+      // Backward compatibility for pre-deliveryMode v1 snapshots already in Orders.
+      const legacyFreeDelivery = snapshot.currency === '¥' &&
+        snapshot.lines.every(function (line) { return line.sale === false; }) &&
+        subtotal >= 8000;
+      expectedDeliveryFee = legacyFreeDelivery ? 0 : billableWeightKg * snapshot.deliveryRatePerKg;
     }
     if (Math.abs(subtotal - snapshot.goodsSubtotal) > 0.000001 ||
         Math.abs(totalWeightKg - snapshot.totalWeightKg) > 0.000001 ||
