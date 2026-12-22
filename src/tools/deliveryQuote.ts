@@ -19,7 +19,7 @@ export default new Autonomous.Tool({
     origin: z.string().describe('Customer-confirmed dispatch country/region.'),
     destination: z.string().describe('Customer-confirmed destination country/region.'),
     lines: z.array(z.object({
-      sku: z.string().regex(/^SM-\\d{3}$/i),
+      sku: z.string().regex(/^SM-\d{3}$/i),
       quantity: z.number().int().positive(),
     })).min(1).max(100),
   }),
