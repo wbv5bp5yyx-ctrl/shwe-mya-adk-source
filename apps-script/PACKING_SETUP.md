@@ -5,7 +5,7 @@ This branch contains the proposed source changes for automatic Order IDs, Telegr
 ## Files in this branch
 
 - `apps-script/Code.gs` — automatic Order ID generation, Telegram packing callback routing, domestic invoice validation, and domestic payment-proof matching.
-- `apps-script/Packing.gs` — new staff packing-size callback, exact H+I+J+J delivery-rate lookup, Letter Pack checks, quote relay, and read-only preflight.
+- `apps-script/Packing.gs` — new staff packing-size callback, exact H+I+J delivery-rate lookup, Letter Pack checks, quote relay, and read-only preflight.
 - `apps-script/Invoice.gs` — invoice integration; existing payment-confirmed invoice gate is preserved.
 - `workers/shwe-mya-invoice/worker.js` — proposed Worker additions for Messenger delivery of the staff-approved order total and packing type on the final invoice.
 
@@ -14,8 +14,9 @@ This branch contains the proposed source changes for automatic Order IDs, Telegr
 The dispatch origin is read from Delivery Rate column H (`発送元`); no separate `JP_ORIGIN_PREFECTURE` Script Property is required.
 
 - Column H must contain exactly one distinct, nonblank canonical Japanese prefecture across the domestic rate rows. The code derives that value and uses it as the Shwe & Mya dispatch origin.
-- Column I (`都道府県`) is the customer's destination prefecture and is matched exactly with the normalized order destination.
-- Column J (`地域`) is supplementary destination-region information; it is not used instead of the destination prefecture.
+- Column I (`都道府県`) is the customer's destination prefecture/district.
+- Column J (`地域`) contains the customer's destination city name.
+- The exact rate row is matched using H (dispatch origin) + I (destination prefecture) + J (destination city). I disambiguates city names that may repeat in different prefectures; the fee is selected from K:Q or S:T on that exact city row.
 - If H contains multiple different origins, blank-only data, or a noncanonical value, the callback stops safely rather than guessing. If Shwe & Mya uses multiple dispatch origins, the owner must approve a trusted per-order origin source before implementation.
 
 Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must remain unchanged.
@@ -26,8 +27,8 @@ Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must r
 2. Replace the existing `Code.gs` with this branch's complete `apps-script/Code.gs`.
 3. Add a new Apps Script file named `Packing.gs` and paste this branch's complete `apps-script/Packing.gs`.
 4. Replace `Invoice.gs` with this branch's complete `apps-script/Invoice.gs`.
-5. Set `JP_ORIGIN_PREFECTURE` only after the owner confirms the dispatch prefecture.
-6. Run `diagnosePackingSetup_()` as a read-only preflight. It checks the existing Orders A:T headers, Delivery Rate H:T headers, origin configuration, and existing Worker URL/secret presence. It does not write to Sheets or send messages.
+5. Do not set a `JP_ORIGIN_PREFECTURE` Script Property; the dispatch origin is read from Delivery Rate column H.
+6. Run `diagnosePackingSetup_()` as a read-only preflight. It checks the existing Orders A:T headers, Delivery Rate H:T headers, the unique H-column origin, and existing Worker URL/secret presence. It does not write to Sheets or send messages.
 7. Redeploy the existing Apps Script Web App deployment using the same URL. Do not create a new Web App URL or change existing webhook properties.
 8. Do not manually run `processStaffNotifications()`: it sends real Telegram messages. Let the existing trigger process new orders after the owner approves a live test.
 
@@ -37,7 +38,7 @@ Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must r
 - Order ID is generated once, under the existing Apps Script script lock, before the New Order Telegram notification.
 - Domestic orders use T JSON object version 2 with `deliveryMode: "JP_DOMESTIC_SIZE"`. Japan → Myanmar per-kilogram orders retain version 1 and the existing A:F route calculation.
 - Staff buttons select 60/80/100/120/140/160/170 Size, Letter Pack Light, or Letter Pack Plus. Callback data includes the exact Order ID; no “latest row” lookup is used.
-- Domestic rate lookup requires exact Delivery Rate H (origin) + I (destination), with fee columns K:Q or S:T and currency R. H:T headers are checked exactly and fees are tax-inclusive.
+- Domestic rate lookup requires an exact Delivery Rate H (origin) + I (destination prefecture) + J (destination city) match, with fee columns K:Q or S:T and currency R. H:T headers are checked exactly and fees are tax-inclusive.
 - Letter Pack is blocked above 4 kg. Selecting Light/Plus is the staff's explicit confirmation of the corresponding thickness category (Light ≤3 cm; Plus >3 cm).
 - Domestic free delivery is applied only when currency is ¥, every line is confirmed non-sale, and goods subtotal is at least ¥8,000. A sale line or Ks currency means the table fee is charged. Japan → Myanmar per-kilogram shipping always charges the A:F rate.
 - Apps Script updates only Orders H, I and T after staff selection. Payment proof still creates/links a pending payment record; only the existing staff Confirm callback marks Paid and triggers the final invoice.
@@ -47,13 +48,13 @@ Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must r
 
 - The deployed Worker source was compared with the repository base branch `payment-review-row-creation-draft-2026-12-20`; the source matched exactly after accounting for the trailing newline.
 - A new Cloudflare Worker **version 25** was uploaded with the `/send-order-total` route, exact quote idempotency, domestic invoice packing display and amount checks. All 10 existing bindings were preserved.
-- Version 24 is **staged only and not deployed**. The active deployment remains on the previous version at 100% traffic. No production Worker route has changed yet.
-- Deploy version 24 only after the Apps Script changes are installed and the owner confirms the origin prefecture and approves the live cutover.
+- Version 25 is **staged only and not deployed**. The active deployment remains on the previous version at 100% traffic. No production Worker route has changed yet.
+- Deploy version 25 only after the Apps Script changes are installed and the owner confirms the origin prefecture and approves the live cutover.
 
 ## Validation already performed
 
-- JavaScript syntax parsing passed for Code.gs, Packing.gs, Invoice.gs and the branch Worker source.
-- Mocked domestic rate lookup passed for a unique row; duplicate rows, wrong currency and incorrect H:T headers were rejected.
+- JavaScript syntax parsing was completed before the latest destination-city mapping edit; the updated files still require a fresh syntax check.
+- The earlier mocked domestic rate lookup covered a unique H+I row; after this correction, a fresh H+I+J city-key test is still required. Duplicate rows, wrong currency and incorrect H:T headers must continue to be rejected.
 - Packing keyboard produced 9 options and callback data remained below Telegram's 64-byte limit.
 - Invoice validation accepted a valid domestic packing invoice, rejected a domestic invoice without a packing type, and accepted the legacy per-kilogram invoice shape.
 - No Production Apps Script code was deployed, no Cloudflare Worker was deployed, no Botpress agent was published, and no live Telegram/Messenger messages or Production Sheet writes were performed.
