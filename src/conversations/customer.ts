@@ -34,7 +34,7 @@ Shared safety rules:
 - Do not publish or deploy from this reconstruction without explicit owner approval.
 
 Production workflow source revision: 1797960375183.
-The workflow definitions below were captured from the Production Bot Draft and are retained verbatim as the behavioral source of truth.
+The complete workflow definitions were captured from the Production Bot Draft and are retained verbatim in source. Only the compact routing index is shown below; load each relevant full playbook on demand.
 
 ${productionPlaybookIndex}
 `
