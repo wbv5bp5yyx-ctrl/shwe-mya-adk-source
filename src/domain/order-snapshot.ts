@@ -163,7 +163,7 @@ function weight(lines: OrderSnapshotLine[]): number {
 /** Strictly parses and recomputes either supported immutable snapshot version. */
 export function parseOrderSnapshot(json: string): OrderSnapshot | null {
   try {
-    const value = JSON.parse(json) as Partial<OrderSnapshotV1 & OrderSnapshotV2> & Record<string, unknown>
+    const value = JSON.parse(json) as Record<string, unknown>
     if (!Array.isArray(value.lines) || value.lines.length === 0 ||
         (value.currency !== 'Ks' && value.currency !== '¥') ||
         typeof value.goodsSubtotal !== 'number' || !Number.isFinite(value.goodsSubtotal) ||
@@ -174,7 +174,8 @@ export function parseOrderSnapshot(json: string): OrderSnapshot | null {
         typeof value.capturedAt !== 'string' || !value.capturedAt.trim()) return null
 
     const lines = value.lines as OrderSnapshotLine[]
-    if (!validLines(lines, value.currency)) return null
+    const currency = value.currency as Currency
+    if (!validLines(lines, currency)) return null
     const computedSubtotal = subtotal(lines)
     const computedWeight = weight(lines)
     if (Math.abs(computedSubtotal - value.goodsSubtotal) > 0.000001 ||
@@ -187,10 +188,10 @@ export function parseOrderSnapshot(json: string): OrderSnapshot | null {
           typeof value.deliveryRoute.origin !== 'string' || !value.deliveryRoute.origin.trim() ||
           typeof value.deliveryRoute.destination !== 'string' || !value.deliveryRoute.destination.trim() ||
           typeof value.deliveryRoute.routeCode !== 'string' || !value.deliveryRoute.routeCode.trim()) return null
-      const free = value.currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
-      const expectedFee = free ? 0 : value.billableWeightKg * value.deliveryRatePerKg
-      if (Math.abs(expectedFee - value.deliveryFee) > 0.000001 ||
-          Math.abs(computedSubtotal + expectedFee - value.total) > 0.000001) return null
+      const free = currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
+      const expectedFee = free ? 0 : Number(value.billableWeightKg) * Number(value.deliveryRatePerKg)
+      if (Math.abs(expectedFee - Number(value.deliveryFee)) > 0.000001 ||
+          Math.abs(computedSubtotal + expectedFee - Number(value.total)) > 0.000001) return null
       return value as unknown as OrderSnapshotV1
     }
 
@@ -217,6 +218,7 @@ export function parseOrderSnapshot(json: string): OrderSnapshot | null {
             route.routeCode !== 'JP-DOMESTIC-SIZE') return null
         const freeAllowed = value.currency === '¥' && lines.every(line => !line.sale) && computedSubtotal >= 8000
         if (value.freeDelivery && !freeAllowed) return null
+        if (lines.some(line => line.sale ? line.priceSource !== 'staff_confirmed_sale' : line.priceSource !== 'retail_price')) return null
         const expectedFee = value.freeDelivery ? 0 : Number(value.baseDeliveryFee)
         if (Math.abs(expectedFee - value.deliveryFee) > 0.000001 ||
             Math.abs(computedSubtotal + expectedFee - value.total) > 0.000001) return null
