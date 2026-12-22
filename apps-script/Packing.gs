@@ -11,8 +11,8 @@ const JP_PACKING_OPTIONS_ = [
   {code:'140', label:'140 Size', feeIndex:7},
   {code:'160', label:'160 Size', feeIndex:8},
   {code:'170', label:'170 Size', feeIndex:9},
-  {code:'LP-LIGHT', label:'Letter Pack Light', feeIndex:11},
-  {code:'LP-PLUS', label:'Letter Pack Plus', feeIndex:12}
+  {code:'LP-LIGHT', label:'Letter Pack Light', buttonText:'Letter Pack Light (≤3cm)', feeIndex:11},
+  {code:'LP-PLUS', label:'Letter Pack Plus', buttonText:'Letter Pack Plus (>3cm)', feeIndex:12}
 ];
 
 function buildPackingKeyboard_(orderIdValue, snapshotValue) {
@@ -32,7 +32,7 @@ function buildPackingKeyboard_(orderIdValue, snapshotValue) {
       if (Utilities.newBlob(callbackData).getBytes().length > 64) {
         throw new Error('Packing callback data exceeds Telegram limit.');
       }
-      row.push({text:option.label, callback_data:callbackData});
+      row.push({text:option.buttonText || option.label, callback_data:callbackData});
     });
     rows.push(row);
   }
