@@ -35,13 +35,25 @@ function decodeBasicEntities(value: string): string {
     .replace(/&#39;/g, "'")
 }
 
-export const productionPlaybookInstructions = playbooks.map((playbook) => [
-  `## ${playbook.title} [${playbook.id}]`,
-  `TRIGGER: ${playbook.trigger.description}`,
-  ...(playbook.trigger.useWhen ?? []).map((item) => `USE WHEN: ${item}`),
-  ...(playbook.trigger.doNotUseWhen ?? []).map((item) => `DO NOT USE WHEN: ${item}`),
-  decodeBasicEntities(playbook.body.text),
-].join('\n')).join('\n\n---\n\n')
+export const productionPlaybookIndex = playbooks.map((playbook) => [
+  `- ${playbook.id}: ${playbook.title}`,
+  `  Trigger: ${playbook.trigger.description}`,
+  ...(playbook.trigger.useWhen ?? []).map((item) => `  Use when: ${item}`),
+  ...(playbook.trigger.doNotUseWhen ?? []).map((item) => `  Do not use when: ${item}`),
+].join('\n')).join('\n')
+
+export function getProductionPlaybook(playbookId: string): {
+  id: string; title: string; trigger: Playbook['trigger']; instructions: string
+} | null {
+  const playbook = playbooks.find(item => item.id === playbookId)
+  if (!playbook) return null
+  return {
+    id: playbook.id,
+    title: playbook.title,
+    trigger: playbook.trigger,
+    instructions: decodeBasicEntities(playbook.body.text),
+  }
+}
 
 type AgentInstructions = {
   instructions: {
