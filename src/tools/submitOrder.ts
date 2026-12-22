@@ -41,7 +41,7 @@ export default new Autonomous.Tool({
     destinationPrefecture: z.string().optional(),
     destinationCity: z.string().optional(),
     lines: z.array(z.object({
-      sku: z.string().regex(/^SM-\\d{3}$/i),
+      sku: z.string().regex(/^SM-\d{3}$/i),
       quantity: z.number().int().positive(),
     })).min(1).max(100),
   }),
@@ -52,7 +52,7 @@ export default new Autonomous.Tool({
   }),
   handler: async (input) => {
     const psid = (input.messengerPsid || '').trim()
-    if (psid && !/^\\d{5,30}$/.test(psid)) {
+    if (psid && !/^\d{5,30}$/.test(psid)) {
       return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'invalid_messenger_psid' }
     }
     const readers = createBotpressGoogleSheetsReaders({
@@ -119,6 +119,9 @@ export default new Autonomous.Tool({
       deliveryFee = 0
       total = goodsSubtotal
     } else {
+      if (!(/japan/i.test(input.origin) && /myanmar/i.test(input.destination))) {
+        return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'unsupported_delivery_mode' }
+      }
       const quote = await quoteBasketWithDelivery({
         reader: readers.deliveryRates,
         origin: input.origin,
