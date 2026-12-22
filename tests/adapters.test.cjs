@@ -139,6 +139,24 @@ function makeOrder(snapshotJson) {
   }
 }
 
+test('blank Messenger PSID remains optional and duplicate lookup still uses exact blank R value', async () => {
+  const snapshot = makeSnapshot()
+  const existing = { ...JSON.parse(snapshot.json), requestKey: 'request-blank' }
+  const values = Array(20).fill('')
+  values[19] = JSON.stringify(existing)
+  let lookup
+  const client = {
+    findRows: async input => { lookup = input; return [{ rowNumber: 22, values }] },
+    appendValues: async () => { throw new Error('must not append duplicate') },
+  }
+  const store = new GoogleSheetsOrderStore(client, { spreadsheetId: 'approved-sheet' })
+  const order = { ...makeOrder(snapshot.json), messengerPsid: '' }
+  const result = await store.appendPendingOrder(order, 'request-blank')
+  assert.deepEqual(result, { ok: false, reason: 'duplicate' })
+  assert.equal(lookup.value, '')
+  assert.equal(lookup.column, 'R')
+})
+
 test('Orders adapter maps A:T, embeds idempotency key, detects duplicates, and never retries uncertain append', async () => {
   const snapshot = makeSnapshot()
   assert.equal(snapshot.ok, true)
