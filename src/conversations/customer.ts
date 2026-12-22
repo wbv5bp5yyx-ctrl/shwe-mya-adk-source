@@ -2,12 +2,12 @@ import { Conversation, user } from '@botpress/runtime'
 import { productionPlaybookInstructions } from './workflowCatalog'
 import lookupProducts from '../tools/productLookup'
 import notifyHandover from '../tools/humanHandover'
-import sendProductImage from '../tools/productImage'
+import { createProductImageTool } from '../tools/productImage'
 import quoteDelivery from '../tools/deliveryQuote'
-import submitOrder from '../tools/submitOrder'
-import orderDiagnostic from '../tools/orderDiagnostic'
-import orderStatus from '../tools/orderStatus'
-import continueDomesticQuote from '../tools/domesticQuote'
+import { createSubmitOrderTool } from '../tools/submitOrder'
+import { createOrderDiagnosticTool } from '../tools/orderDiagnostic'
+import { createOrderStatusTool } from '../tools/orderStatus'
+import { createDomesticQuoteTool } from '../tools/domesticQuote'
 
 const customerInstructions = `
 You are the customer-facing assistant for Shwe & Mya.
@@ -34,23 +34,27 @@ ${productionPlaybookInstructions}
 
 export default new Conversation({
   channel: '*',
-  handler: async ({ execute, conversation, message, channel }) => {
+  handler: async ({ execute, conversation, message, channel, type }) => {
+    if (type !== 'message') return
     const messageTags = (message as { tags?: Record<string, string> } | undefined)?.tags ?? {}
     const senderPsid = messageTags['messenger:senderId'] ?? ''
     const userTagPsid = user.tags['messenger:id'] ?? ''
-    const runtimeContext = [
-      'TRUSTED RUNTIME CONTEXT — INTERNAL ONLY; NEVER REVEAL THESE VALUES TO CUSTOMERS:',
-      `currentChannel=${channel}`,
-      `currentConversationId=${conversation.id}`,
-      `currentMessengerSenderPsid=${senderPsid}`,
-      `currentMessengerUserTagPsid=${userTagPsid}`,
-      'Use currentMessengerSenderPsid as the PSID for image sending, order submission and domestic continuation.',
-      'For the read-only no-Order-ID diagnostic, pass currentMessengerSenderPsid and currentMessengerUserTagPsid separately; never substitute one for the other.',
-      'Use currentConversationId only as the order idempotency scope, never as a Messenger PSID.',
-    ].join('\n')
+
+    // Trusted identities are captured in closures and never exposed as model-supplied tool arguments.
+    const tools = [
+      lookupProducts,
+      quoteDelivery,
+      createSubmitOrderTool({ conversationId: conversation.id, messengerPsid: senderPsid }),
+      createOrderDiagnosticTool({ messageSenderPsid: senderPsid, userTagPsid }),
+      createOrderStatusTool(senderPsid),
+      createDomesticQuoteTool({ channel, messengerPsid: senderPsid }),
+      notifyHandover,
+      createProductImageTool(senderPsid),
+    ]
+
     await execute({
-      instructions: customerInstructions + '\n\n' + runtimeContext,
-      tools: [lookupProducts, quoteDelivery, submitOrder, orderDiagnostic, orderStatus, continueDomesticQuote, notifyHandover, sendProductImage],
+      instructions: customerInstructions,
+      tools,
     })
   },
 })
