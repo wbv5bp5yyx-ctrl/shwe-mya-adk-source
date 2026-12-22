@@ -3,12 +3,34 @@ const assert = require('node:assert/strict')
 
 const { GoogleSheetsProductCatalogReader, GoogleSheetsDeliveryRateReader } = require('../.test-dist/src/adapters/googleSheetsReaders.js')
 const { GoogleSheetsOrderStore, GoogleSheetsOrderSnapshotReader, GoogleSheetsPaymentReader } = require('../.test-dist/src/adapters/googleSheetsTransactions.js')
-const { quoteDelivery } = require('../.test-dist/src/domain/delivery.js')
+const { quoteDelivery, lookupDeliveryRate } = require('../.test-dist/src/domain/delivery.js')
+const { productionPlaybookIndex, getProductionPlaybook } = require('../.test-dist/src/conversations/workflowCatalog.js')
+const { adkPlaybookOverrides } = require('../.test-dist/src/conversations/adkPlaybookOverrides.js')
 const { calculateBasket } = require('../.test-dist/src/domain/checkout.js')
 const { createOrderSnapshot, createDomesticOrderSnapshot, parseOrderSnapshot } = require('../.test-dist/src/domain/order-snapshot.js')
 const { toCustomerProductCard, toCustomerProductInquiryCard } = require('../.test-dist/src/domain/customer-product.js')
 const { normalizeExpiryDate, isExpired } = require('../.test-dist/src/domain/catalog.js')
 const { buildVerifiedInvoiceFromSheets } = require('../.test-dist/src/services/verifiedInvoice.js')
+
+
+test('route-only delivery lookup accepts one exact active row and fails closed on duplicates', () => {
+  const routeRows = [{ routeCode: 'JP-YGN', origin: 'Japan', destination: 'Yangon', ratePerKg: 800, currency: '¥', active: 'Yes' }]
+  assert.deepEqual(lookupDeliveryRate({ origin: 'Japan', destination: 'Yangon', routeRows }), {
+    status: 'matched', routeCode: 'JP-YGN', origin: 'Japan', destination: 'Yangon', ratePerKg: 800, currency: '¥',
+  })
+  assert.equal(lookupDeliveryRate({ origin: 'Japan', destination: 'Yangon', routeRows: [...routeRows, ...routeRows] }).reason, 'duplicate_active_routes')
+  assert.equal(lookupDeliveryRate({ origin: 'Myanmar', destination: 'Japan', routeRows }).status, 'redirect')
+  assert.equal(lookupDeliveryRate({ origin: 'Japan', destination: 'Tokyo', routeRows }).status, 'staff_packing_required')
+})
+
+test('ADK workflow routing excludes the internal admin test and contains no legacy Botpress tool calls', () => {
+  assert.equal(getProductionPlaybook('01MA1WY38D6BTABXTPHA17YN96'), null)
+  assert.equal(productionPlaybookIndex.includes('01MA1WY38D6BTABXTPHA17YN96'), false)
+  assert.equal(Object.keys(adkPlaybookOverrides).length, 12)
+  for (const instructions of Object.values(adkPlaybookOverrides)) {
+    assert.doesNotMatch(instructions, /@gsheets_(?:getValues|findRows|appendValues)|@http_[A-Za-z0-9]+|@send_product_image_test_recipient_only/)
+  }
+})
 
 const productRows = [
   ['SM-064', 'ငါးနုသန်းခြောက်', '', 'ငါးခြောက်', '10သား', '990', '', 'No', '10', 'https://drive.google.com/file/d/test/view', '', '¥'],
