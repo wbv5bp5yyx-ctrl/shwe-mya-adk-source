@@ -987,7 +987,8 @@ function findActivePaymentProofOrder_(ss, psid) {
 
   if (domesticSizeOrder) {
     const allowedPacking = ['60 Size','80 Size','100 Size','120 Size','140 Size','160 Size','170 Size','Letter Pack Light','Letter Pack Plus'];
-    if (!String(snapshot.deliveryRoute.origin || '').trim() ||
+    if (!isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.origin) ||
+        !isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.destination) ||
         !String(snapshot.deliveryRoute.routeCode || '').trim() ||
         !allowedPacking.includes(snapshot.packingType) ||
         !Number.isSafeInteger(snapshot.baseDeliveryFee) || snapshot.baseDeliveryFee <= 0 ||
@@ -1778,8 +1779,8 @@ function getVerifiedInvoiceData_(payload) {
       if (!String(snapshot.deliveryRoute.origin || '').trim() ||
           !String(snapshot.deliveryRoute.routeCode || '').trim() ||
           !allowedPacking.includes(snapshot.packingType) ||
-          !/^.{1,8}(都|道|府|県)$/.test(String(snapshot.deliveryRoute.origin)) ||
-          !/^.{1,8}(都|道|府|県)$/.test(String(snapshot.deliveryRoute.destination))) {
+          !isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.origin) ||
+          !isCanonicalJapanesePrefecture_(snapshot.deliveryRoute.destination)) {
         return { success: false, authorized: false, reason: 'domestic_packing_or_prefecture_missing' };
       }
     } else if (!String(snapshot.deliveryRoute.origin || '').trim() ||
