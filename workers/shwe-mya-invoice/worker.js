@@ -146,7 +146,7 @@ async function fetchTrustedOrderQuote(env, orderId) {
       !Number.isFinite(Date.parse(String(quote.lastCustomerMessageAt || ""))) ||
       !["Ks","¥"].includes(quote.currency) ||
       !Number.isSafeInteger(quote.goodsSubtotal) || quote.goodsSubtotal <= 0 ||
-      !Number.isSafeInteger(quote.deliveryFee) || quote.deliveryFee <= 0 ||
+      !Number.isSafeInteger(quote.deliveryFee) || quote.deliveryFee < 0 ||
       !Number.isSafeInteger(quote.total) || quote.total !== quote.goodsSubtotal + quote.deliveryFee ||
       !String(quote.packingType || "").trim()) {
     return {ok:false,status:409,error:"Trusted order quote failed validation."};
