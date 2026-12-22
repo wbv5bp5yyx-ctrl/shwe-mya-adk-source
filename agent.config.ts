@@ -12,7 +12,7 @@ export default defineConfig({
       optional: true,
       description: 'Shared authentication secret used by the trusted Apps Script and Cloudflare order-quote relay.',
     },
-    BOTPRESS_IMAGE_API_KEY: {
+    IMAGE_API_KEY: {
       optional: true,
       description: 'Dedicated API key for the private Cloudflare Messenger product-image endpoint.',
     },
