@@ -36,8 +36,8 @@ export function createSubmitOrderTool(context: { conversationId: string; messeng
     preferredDeliveryDate: z.string().min(1),
     preferredDeliveryTime: z.string().min(1),
     deliveryMode: z.enum(['JP_DOMESTIC_SIZE', 'JP_MYANMAR_PER_KG']),
-    origin: z.string().min(1).describe('Use the exact active Delivery Rate route origin for per-kg shipments.'),
-    destination: z.string().min(1).describe('Use the exact active Delivery Rate route destination for per-kg shipments; it may be a Myanmar city, not the country name.'),
+    origin: z.string().optional().describe('Required only for Japan-to-Myanmar per-kg mode; use the exact Delivery Rate route origin.'),
+    destination: z.string().optional().describe('Required only for Japan-to-Myanmar per-kg mode; use the exact Delivery Rate destination, often a Myanmar city.'),
     destinationPrefecture: z.string().optional(),
     destinationCity: z.string().optional(),
     lines: z.array(z.object({
@@ -120,6 +120,9 @@ export function createSubmitOrderTool(context: { conversationId: string; messeng
       deliveryFee = 0
       total = goodsSubtotal
     } else {
+      if (!input.origin?.trim() || !input.destination?.trim()) {
+        return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'per_kg_route_missing' }
+      }
       if (input.deliveryMode === 'JP_MYANMAR_PER_KG' && /(myanmar|မြန်မာ)/i.test(input.origin)) {
         return { status: 'redirect' as const, orderWriteConfirmed: false, reason: 'S_AND_M_STORE' }
       }
