@@ -33,9 +33,16 @@ export function createOrderDiagnosticTool(context: { messageSenderPsid: string; 
       const body = await response.json().catch(() => null) as {
         success?: boolean
         event?: string
-        headerCheck?: unknown
-        psidCheck?: unknown
-        orderSearch?: { matches?: unknown[]; status?: string }
+        headerCheck?: { matches?: boolean; reason?: string }
+        psidCheck?: { tagsMatch?: boolean; metaActivityVerified?: boolean; reason?: string }
+        orderSearch?: {
+          performed?: boolean
+          matches?: Array<{
+            orderId?: string; products?: string; quantity?: string; total?: string; status?: string
+            createdAt?: string; preferredDeliveryDate?: string; preferredDeliveryTime?: string
+          }>
+          manualReviewRowNumbers?: number[]
+        }
         reason?: string
       } | null
       if (!response.ok || !body) {
