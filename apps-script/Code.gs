@@ -1022,9 +1022,7 @@ function findActivePaymentProofOrder_(ss, psid) {
         totalWeightKg > 4) {
       return { matched: false, reason: 'letter_pack_weight_exceeded', orderId: orderId };
     }
-    const eligibleFreeDelivery = snapshot.currency === '¥' &&
-      snapshot.lines.every(function (line) { return line.sale === false; }) &&
-      subtotal >= 8000;
+    const eligibleFreeDelivery = isEligibleDomesticFreeDelivery_(snapshot.currency, snapshot.lines, subtotal);
     if (snapshot.freeDelivery !== eligibleFreeDelivery) {
       return { matched: false, reason: 'domestic_free_delivery_flag_invalid', orderId: orderId };
     }
@@ -1812,9 +1810,7 @@ function getVerifiedInvoiceData_(payload) {
           totalWeightKg > 4) {
         return { success: false, authorized: false, reason: 'letter_pack_weight_exceeded' };
       }
-      const eligibleDomesticFreeDelivery = snapshot.currency === '¥' &&
-        snapshot.lines.every(function (line) { return line.sale === false; }) &&
-        subtotal >= 8000;
+      const eligibleDomesticFreeDelivery = isEligibleDomesticFreeDelivery_(snapshot.currency, snapshot.lines, subtotal);
       if (snapshot.freeDelivery !== eligibleDomesticFreeDelivery ||
           !Number.isSafeInteger(snapshot.baseDeliveryFee) || snapshot.baseDeliveryFee <= 0) {
         return { success: false, authorized: false, reason: 'domestic_free_delivery_or_base_fee_invalid' };
