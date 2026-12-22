@@ -72,13 +72,15 @@ export function createOrderStatusTool(messengerPsid: string) {
     if (payment.payment && (payment.payment.amount !== snapshot.total || payment.payment.currency !== snapshot.currency)) {
       return { status: 'staff_check' as const, reason: 'payment_amount_or_currency_mismatch' }
     }
-    const paymentStatus = payment.payment?.status === 'paid'
-      ? 'Paid'
-      : payment.payment?.status === 'rejected'
-        ? 'Rejected'
-        : payment.payment?.status === 'not_received'
-          ? 'Not received'
-          : 'Awaiting staff verification'
+    const paymentStatus = !payment.payment
+      ? 'Not received'
+      : payment.payment.status === 'paid'
+        ? 'Paid'
+        : payment.payment.status === 'rejected'
+          ? 'Rejected'
+          : payment.payment.status === 'not_received'
+            ? 'Not received'
+            : 'Awaiting staff verification'
     const packingType = snapshot.version === 2 && snapshot.packingType.trim()
       ? snapshot.packingType
       : undefined
