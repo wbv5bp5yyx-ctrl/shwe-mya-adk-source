@@ -90,7 +90,7 @@ export class GoogleSheetsOrderStore implements OrderStore {
     idempotencyKey: string,
   ): Promise<{ ok: true; rowNumber: number } | { ok: false; reason: 'duplicate' | 'unavailable' | 'invalid_response' }> {
     const key = idempotencyKey.trim()
-    if (!key || !this.config.spreadsheetId.trim() || !order.messengerPsid.trim()) {
+    if (!key || !this.config.spreadsheetId.trim()) {
       return { ok: false, reason: 'invalid_response' }
     }
 
