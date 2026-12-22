@@ -701,7 +701,7 @@ export default {
       const existing = await env.INVOICE_BUCKET.head(key);
       if (existing) {
         const meta = existing.customMetadata || {};
-        if (meta.invoiceNumber !== data.invoiceNumber || meta.orderId !== data.orderId || meta.paymentId !== data.paymentId || meta.snapshotCapturedAt !== data.snapshotCapturedAt || meta.paymentStatus !== "PAID")
+        if (meta.invoiceNumber !== data.invoiceNumber || meta.orderId !== data.orderId || meta.paymentId !== data.paymentId || meta.snapshotCapturedAt !== data.snapshotCapturedAt || meta.paymentStatus !== "PAID" || String(meta.packingType || "") !== String(data.packingType || ""))
           return json({ error: "Invoice number is already bound to a different or unverified order.", key: key }, 409);
         return json({ success: true, alreadyExists: true, key: key, bytes: existing.size, orderId: data.orderId, invoiceNumber: data.invoiceNumber });
       }
