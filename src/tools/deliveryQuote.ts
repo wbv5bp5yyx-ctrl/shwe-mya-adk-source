@@ -36,6 +36,9 @@ export default new Autonomous.Tool({
     if (deliveryMode === 'JP_DOMESTIC_SIZE') {
       return { status: 'staff_packing_required' }
     }
+    if (/myanmar/i.test(origin) && /japan/i.test(destination)) {
+      return { status: 'redirect', reason: 'S_AND_M_STORE' }
+    }
     if (!(/japan/i.test(origin) && /myanmar/i.test(destination))) {
       return { status: 'staff_check', reason: 'unsupported_delivery_mode' }
     }
