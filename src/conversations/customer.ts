@@ -62,8 +62,8 @@ export default new Conversation({
     ]
 
     await execute({
-      instructions: greetingWasSent
-        ? customerInstructions + '\\n\\nThe configured welcome greeting was already sent in this conversation. Do not repeat it.'
+      instructions: isFirstCustomerMessage
+        ? customerInstructions + '\\n\\nThis is the first customer message. Include the configured welcome greeting exactly once before answering the question.'
         : customerInstructions,
       tools,
     })
