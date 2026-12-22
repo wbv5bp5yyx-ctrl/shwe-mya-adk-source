@@ -2,15 +2,8 @@ import { Autonomous, configuration, z } from '@botpress/runtime'
 import { createBotpressGoogleSheetsReaders } from '../adapters/botpressGoogleSheets'
 import { toCustomerProductCard } from '../domain/customer-product'
 import { quoteBasketWithDelivery } from '../services/deliveryQuote'
+import { currentYangonDate } from '../domain/catalog'
 
-function currentYangonDate(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Yangon',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-}
 
 export default new Autonomous.Tool({
   name: 'quoteVerifiedDelivery',
