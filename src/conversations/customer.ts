@@ -47,6 +47,7 @@ export default new Conversation({
     state.hasGreeted = true
     const messageTags = (message as { tags?: Record<string, string> } | undefined)?.tags ?? {}
     const senderPsid = messageTags['messenger:senderId'] ?? ''
+    const confirmationMessageId = (message as { id?: string } | undefined)?.id ?? ''
     const userTagPsid = (user.tags as Record<string, string>)['messenger:id'] ?? ''
     const activeMessengerPsid = senderPsid && userTagPsid && senderPsid === userTagPsid ? userTagPsid : ''
 
@@ -54,7 +55,7 @@ export default new Conversation({
     const tools = [
       lookupProducts,
       quoteDelivery,
-      createSubmitOrderTool({ conversationId: conversation.id, messengerPsid: activeMessengerPsid }),
+      createSubmitOrderTool({ conversationId: conversation.id, confirmationMessageId, messengerPsid: activeMessengerPsid }),
       createOrderDiagnosticTool({ messageSenderPsid: senderPsid, userTagPsid }),
       createOrderStatusTool(activeMessengerPsid),
       createDomesticQuoteTool({ channel, messengerPsid: activeMessengerPsid }),
