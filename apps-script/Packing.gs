@@ -159,7 +159,7 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
     totalWeightKg += line.quantity * line.unitWeightKg;
   });
   if (subtotal !== snapshot.goodsSubtotal ||
-      String(row[col['Subtotal']] || '').replace(/,/g, '').trim() !== String(subtotal)) {
+      paymentProofTrustedMoney_(row[col['Subtotal']]) !== subtotal) {
     throw new Error('Order subtotal does not match the immutable product snapshot.');
   }
   if (Math.ceil(totalWeightKg) !== snapshot.billableWeightKg ||
@@ -308,9 +308,9 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
   if (verifiedFee!==snapshot.baseDeliveryFee ||
       snapshot.freeDelivery!==eligibleFreeDelivery ||
       snapshot.deliveryFee!==expectedChargedFee ||
-      Number(String(display[col['Subtotal']]||'').replace(/,/g,''))!==snapshot.goodsSubtotal ||
-      Number(String(display[col['Delivery Fee']]||'').replace(/,/g,''))!==snapshot.deliveryFee ||
-      Number(String(display[col['Total']]||'').replace(/,/g,''))!==snapshot.total) {
+      paymentProofTrustedMoney_(display[col['Subtotal']])!==snapshot.goodsSubtotal ||
+      paymentProofTrustedMoney_(display[col['Delivery Fee']])!==snapshot.deliveryFee ||
+      paymentProofTrustedMoney_(display[col['Total']])!==snapshot.total) {
     return {success:false,authorized:false,reason:'order_amount_or_rate_mismatch'};
   }
   const psid=String(display[col['Messenger PSID']]||'').trim();
