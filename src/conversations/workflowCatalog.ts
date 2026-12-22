@@ -53,6 +53,7 @@ type AgentInstructions = {
 }
 
 const productionAgent = agent as AgentInstructions
+export const productionGreeting = productionAgent.instructions.communication.greeting
 
 export const productionAgentInstructions = [
   productionAgent.instructions.identity.role && `Role: ${productionAgent.instructions.identity.role}`,
