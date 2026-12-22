@@ -11,13 +11,14 @@ This branch contains the proposed source changes for automatic Order IDs, Telegr
 
 ## Required owner configuration
 
-Before any live packing button can complete a quote, confirm whether the dispatch origin is fixed or varies by order.
+The dispatch origin is read from Delivery Rate column H (`発送元`); no separate `JP_ORIGIN_PREFECTURE` Script Property is required.
 
-- If fixed: set the Apps Script Script Property `JP_ORIGIN_PREFECTURE` to the actual business dispatch prefecture in canonical Japanese. Do not use `埼玉県` or another example unless confirmed.
-- If it varies by order: the exact trusted per-order origin must be populated in T.deliveryRoute.origin before the staff callback. Do not take the origin from customer-supplied text. The callback prefers a canonical per-order origin and falls back to `JP_ORIGIN_PREFECTURE` only when T contains the pending-origin placeholder.
-- If neither source provides one of the canonical 47 Japanese prefectures, the callback stops safely and does not quote a fee.
+- Column H must contain exactly one distinct, nonblank canonical Japanese prefecture across the domestic rate rows. The code derives that value and uses it as the Shwe & Mya dispatch origin.
+- Column I (`都道府県`) is the customer's destination prefecture and is matched exactly with the normalized order destination.
+- Column J (`地域`) is supplementary destination-region information; it is not used instead of the destination prefecture.
+- If H contains multiple different origins, blank-only data, or a noncanonical value, the callback stops safely rather than guessing. If Shwe & Mya uses multiple dispatch origins, the owner must approve a trusted per-order origin source before implementation.
 
-The origin is not set by this code. Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must remain unchanged.
+Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must remain unchanged.
 
 ## Apps Script installation sequence
 
