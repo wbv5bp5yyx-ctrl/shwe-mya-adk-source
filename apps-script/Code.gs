@@ -997,10 +997,8 @@ function findActivePaymentProofOrder_(ss, psid) {
     totalWeightKg += line.quantity * line.unitWeightKg;
   }
   const billableWeightKg = Math.ceil(totalWeightKg);
-  const freeDelivery = snapshot.currency === '¥' &&
-    snapshot.lines.every(function (line) { return line.sale === false; }) &&
-    subtotal >= 8000;
-  const expectedDeliveryFee = freeDelivery ? 0 : billableWeightKg * snapshot.deliveryRatePerKg;
+  // Japan → Myanmar per-kilogram delivery always charges the A:F route rate.
+  const expectedDeliveryFee = billableWeightKg * snapshot.deliveryRatePerKg;
   if (Math.abs(subtotal - snapshot.goodsSubtotal) > 0.000001 ||
       Math.abs(totalWeightKg - snapshot.totalWeightKg) > 0.000001 ||
       billableWeightKg !== snapshot.billableWeightKg ||
