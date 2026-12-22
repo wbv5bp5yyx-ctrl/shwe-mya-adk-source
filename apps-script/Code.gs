@@ -1730,6 +1730,26 @@ function getVerifiedInvoiceData_(payload) {
       return { success: false, authorized: false, reason: 'order_snapshot_totals_invalid' };
     }
 
+    if (domesticSizeOrder) {
+      const packingOption = packingOptionByLabel_(snapshot.packingType);
+      const rates = ss.getSheetByName('Delivery Rate');
+      if (!packingOption || !rates) {
+        return { success: false, authorized: false, reason: 'domestic_rate_source_missing' };
+      }
+      let verifiedDomesticFee;
+      try {
+        verifiedDomesticFee = getDomesticPackingFee_(
+          rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination,
+          packingOption, snapshot.currency
+        ).fee;
+      } catch (_) {
+        return { success: false, authorized: false, reason: 'domestic_rate_revalidation_failed' };
+      }
+      if (verifiedDomesticFee !== snapshot.deliveryFee) {
+        return { success: false, authorized: false, reason: 'domestic_delivery_fee_mismatch' };
+      }
+    }
+
     function trustedMoney(value) {
       if (typeof value === 'number') return Number.isSafeInteger(value) ? value : NaN;
       const cleaned = String(value == null ? '' : value)
