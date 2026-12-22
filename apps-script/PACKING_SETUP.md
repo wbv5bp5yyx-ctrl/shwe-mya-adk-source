@@ -44,7 +44,7 @@ Do not guess the origin. The value is not set by this code. Existing `INVOICE_WO
 ## Cloudflare deployment status
 
 - The deployed Worker source was compared with the repository base branch `payment-review-row-creation-draft-2026-12-20`; the source matched exactly after accounting for the trailing newline.
-- A new Cloudflare Worker **version 24** was uploaded with the `/send-order-total` route, exact quote idempotency, domestic invoice packing display and amount checks. All 10 existing bindings were preserved.
+- A new Cloudflare Worker **version 25** was uploaded with the `/send-order-total` route, exact quote idempotency, domestic invoice packing display and amount checks. All 10 existing bindings were preserved.
 - Version 24 is **staged only and not deployed**. The active deployment remains on the previous version at 100% traffic. No production Worker route has changed yet.
 - Deploy version 24 only after the Apps Script changes are installed and the owner confirms the origin prefecture and approves the live cutover.
 
