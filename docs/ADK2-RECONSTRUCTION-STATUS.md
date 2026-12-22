@@ -73,7 +73,7 @@ This branch is source-only. No Production Bot publish, Production Sheet write, A
 
 ## Additional source and destination blockers
 
-- The source has no `agent.json` project link. This is intentional to avoid making Production Bot the default deploy target. Whether the unlinked project can pass `adk check` and `adk export` is unverified.
+- The source `agent.json` project link points to the existing Production Bot. It is required for ADK project identity and makes Production the default deploy target; this branch's workflow intentionally excludes `adk deploy`. Never run deploy without separate explicit approval.
 - The current Production LLM provider/model selection was not exposed by the available read-only Botpress metadata calls. `defaultModels` is not guessed or pinned.
 - The configured Apps Script Web App URL is hidden by the Botpress tool-inspection API; the ADK configuration key `appsScriptWebAppUrl` must be populated in the destination account.
 - Secret values are not copied. Destination setup requires `HANDOVER_WEBHOOK_SECRET`, `APPS_SCRIPT_WEBHOOK_SECRET`, and `IMAGE_API_KEY` to be configured securely.
