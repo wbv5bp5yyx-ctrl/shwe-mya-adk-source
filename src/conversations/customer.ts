@@ -43,16 +43,8 @@ export default new Conversation({
   state: z.object({ hasGreeted: z.boolean().default(false) }),
   handler: async ({ execute, conversation, message, channel, type, state }) => {
     if (type !== 'message') return
-    let greetingWasSent = false
-    if (!state.hasGreeted) {
-      state.hasGreeted = true
-      try {
-        await conversation.send({ type: 'text', payload: { text: productionGreeting } })
-        greetingWasSent = true
-      } catch {
-        // Do not retry an uncertain welcome send; let the AI provide the response instead.
-      }
-    }
+    const isFirstCustomerMessage = !state.hasGreeted
+    state.hasGreeted = true
     const messageTags = (message as { tags?: Record<string, string> } | undefined)?.tags ?? {}
     const senderPsid = messageTags['messenger:senderId'] ?? ''
     const userTagPsid = user.tags['messenger:id'] ?? ''
