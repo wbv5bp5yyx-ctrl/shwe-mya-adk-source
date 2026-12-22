@@ -1708,20 +1708,39 @@ function getVerifiedInvoiceData_(payload) {
     try { snapshot = JSON.parse(snapshotText); }
     catch (_) { return { success: false, authorized: false, reason: 'order_snapshot_invalid_json' }; }
 
-    if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.lines) ||
-        snapshot.lines.length < 1 || snapshot.lines.length > 100 ||
+    const domesticSizeOrder = !!snapshot &&
+      snapshot.version === 2 &&
+      snapshot.deliveryMode === 'JP_DOMESTIC_SIZE';
+    const legacyPerKgOrder = !!snapshot &&
+      snapshot.version === 1 &&
+      snapshot.deliveryMode === 'JP_MYANMAR_PER_KG';
+
+    if (!snapshot || (!domesticSizeOrder && !legacyPerKgOrder) ||
+        !Array.isArray(snapshot.lines) || snapshot.lines.length < 1 || snapshot.lines.length > 100 ||
         (snapshot.currency !== 'Ks' && snapshot.currency !== '¥') ||
         typeof snapshot.capturedAt !== 'string' || !snapshot.capturedAt.trim() ||
-        !snapshot.deliveryRoute || !String(snapshot.deliveryRoute.origin || '').trim() ||
-        !String(snapshot.deliveryRoute.destination || '').trim() ||
-        !String(snapshot.deliveryRoute.routeCode || '').trim() ||
-        !Number.isFinite(snapshot.deliveryRatePerKg) || snapshot.deliveryRatePerKg <= 0 ||
+        !snapshot.deliveryRoute || !String(snapshot.deliveryRoute.destination || '').trim() ||
         !Number.isFinite(snapshot.deliveryFee) || snapshot.deliveryFee < 0 ||
         !Number.isFinite(snapshot.goodsSubtotal) || snapshot.goodsSubtotal <= 0 ||
         !Number.isFinite(snapshot.totalWeightKg) || snapshot.totalWeightKg <= 0 ||
         !Number.isSafeInteger(snapshot.billableWeightKg) || snapshot.billableWeightKg <= 0 ||
         !Number.isFinite(snapshot.total) || snapshot.total <= 0) {
       return { success: false, authorized: false, reason: 'order_snapshot_invalid_shape' };
+    }
+
+    if (domesticSizeOrder) {
+      const allowedPacking = ['60 Size','80 Size','100 Size','120 Size','140 Size','160 Size','170 Size','Letter Pack Light','Letter Pack Plus'];
+      if (!String(snapshot.deliveryRoute.origin || '').trim() ||
+          !String(snapshot.deliveryRoute.routeCode || '').trim() ||
+          !allowedPacking.includes(snapshot.packingType) ||
+          !/^.{1,8}(都|道|府|県)$/.test(String(snapshot.deliveryRoute.origin)) ||
+          !/^.{1,8}(都|道|府|県)$/.test(String(snapshot.deliveryRoute.destination))) {
+        return { success: false, authorized: false, reason: 'domestic_packing_or_prefecture_missing' };
+      }
+    } else if (!String(snapshot.deliveryRoute.origin || '').trim() ||
+        !String(snapshot.deliveryRoute.routeCode || '').trim() ||
+        !Number.isFinite(snapshot.deliveryRatePerKg) || snapshot.deliveryRatePerKg <= 0) {
+      return { success: false, authorized: false, reason: 'per_kg_route_missing' };
     }
 
     let subtotal = 0;
@@ -1731,7 +1750,7 @@ function getVerifiedInvoiceData_(payload) {
       if (!line || !String(line.sku || '').trim() ||
           !String(line.productName || '').trim() ||
           !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
-          !Number.isFinite(line.unitPrice) || line.unitPrice <= 0 ||
+          !Number.isSafeInteger(line.unitPrice) || line.unitPrice <= 0 ||
           !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0 ||
           line.currency !== snapshot.currency || typeof line.sale !== 'boolean') {
         return { success: false, authorized: false, reason: 'order_snapshot_invalid_line' };
@@ -1740,10 +1759,24 @@ function getVerifiedInvoiceData_(payload) {
       totalWeightKg += line.quantity * line.unitWeightKg;
     }
     const billableWeightKg = Math.ceil(totalWeightKg);
-    const freeDelivery = snapshot.currency === '¥' &&
-      snapshot.lines.every(function (line) { return line.sale === false; }) &&
-      subtotal >= 8000;
-    const expectedDeliveryFee = freeDelivery ? 0 : billableWeightKg * snapshot.deliveryRatePerKg;
+    let expectedDeliveryFee;
+    if (domesticSizeOrder) {
+      if ((snapshot.packingType === 'Letter Pack Light' || snapshot.packingType === 'Letter Pack Plus') &&
+          totalWeightKg > 4) {
+        return { success: false, authorized: false, reason: 'letter_pack_weight_exceeded' };
+      }
+      const eligibleDomesticFreeDelivery = snapshot.currency === '¥' &&
+        snapshot.lines.every(function (line) { return line.sale === false; }) &&
+        subtotal >= 8000;
+      if (snapshot.freeDelivery !== eligibleDomesticFreeDelivery ||
+          !Number.isSafeInteger(snapshot.baseDeliveryFee) || snapshot.baseDeliveryFee <= 0) {
+        return { success: false, authorized: false, reason: 'domestic_free_delivery_or_base_fee_invalid' };
+      }
+      expectedDeliveryFee = eligibleDomesticFreeDelivery ? 0 : snapshot.baseDeliveryFee;
+    } else {
+      // Japan → Myanmar per-kilogram routes always charge the verified A:F rate.
+      expectedDeliveryFee = billableWeightKg * snapshot.deliveryRatePerKg;
+    }
     if (Math.abs(subtotal - snapshot.goodsSubtotal) > 0.000001 ||
         Math.abs(totalWeightKg - snapshot.totalWeightKg) > 0.000001 ||
         billableWeightKg !== snapshot.billableWeightKg ||
@@ -1767,8 +1800,8 @@ function getVerifiedInvoiceData_(payload) {
       } catch (_) {
         return { success: false, authorized: false, reason: 'domestic_rate_revalidation_failed' };
       }
-      if (verifiedDomesticFee !== snapshot.deliveryFee) {
-        return { success: false, authorized: false, reason: 'domestic_delivery_fee_mismatch' };
+      if (verifiedDomesticFee !== snapshot.baseDeliveryFee) {
+        return { success: false, authorized: false, reason: 'domestic_base_delivery_fee_mismatch' };
       }
     }
 
