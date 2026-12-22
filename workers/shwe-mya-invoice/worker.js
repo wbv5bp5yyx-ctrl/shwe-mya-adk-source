@@ -399,7 +399,7 @@ async function sendInvoiceToMessenger(env, requestData) {
   const pdf = await env.INVOICE_BUCKET.get(pdfKey);
   if (!pdf) return { status:404, body:{error:"Invoice PDF not found in R2.",key:pdfKey} };
   const pdfMetadata = pdf.customMetadata || {};
-  if (pdfMetadata.invoiceNumber !== data.invoiceNumber || pdfMetadata.orderId !== data.orderId || pdfMetadata.paymentId !== data.paymentId || pdfMetadata.snapshotCapturedAt !== data.snapshotCapturedAt || pdfMetadata.paymentStatus !== "PAID")
+  if (pdfMetadata.invoiceNumber !== data.invoiceNumber || pdfMetadata.orderId !== data.orderId || pdfMetadata.paymentId !== data.paymentId || pdfMetadata.snapshotCapturedAt !== data.snapshotCapturedAt || pdfMetadata.paymentStatus !== "PAID" || String(pdfMetadata.packingType || "") !== String(data.packingType || ""))
     return { status:409, body:{error:"Stored PDF metadata does not match this verified invoice and order.",key:pdfKey} };
 
   const markerKey = "invoice-delivery/" + data.invoiceNumber + ".json";
@@ -699,13 +699,13 @@ export default {
       const stored = await env.INVOICE_BUCKET.put(key, pdf, {
         onlyIf: { etagDoesNotMatch: "*" },
         httpMetadata: { contentType: "application/pdf", cacheControl: "private, no-store" },
-        customMetadata: { invoiceNumber: data.invoiceNumber, orderId: data.orderId, paymentId: data.paymentId, snapshotCapturedAt: data.snapshotCapturedAt, verifiedAt: data.verifiedAt, paymentStatus: "PAID" }
+        customMetadata: { invoiceNumber: data.invoiceNumber, orderId: data.orderId, paymentId: data.paymentId, snapshotCapturedAt: data.snapshotCapturedAt, verifiedAt: data.verifiedAt, paymentStatus: "PAID", packingType: data.packingType || "" }
       });
       if (!stored) {
         const raced = await env.INVOICE_BUCKET.head(key);
         if (!raced) return json({ error: "Invoice write outcome is uncertain; manual review is required.", key: key }, 503);
         const meta = raced.customMetadata || {};
-        if (meta.invoiceNumber !== data.invoiceNumber || meta.orderId !== data.orderId || meta.paymentStatus !== "PAID")
+        if (meta.invoiceNumber !== data.invoiceNumber || meta.orderId !== data.orderId || meta.paymentStatus !== "PAID" || String(meta.packingType || "") !== String(data.packingType || ""))
           return json({ error: "Invoice number was concurrently claimed by a different or unverified order.", key: key }, 409);
         return json({ success: true, alreadyExists: true, key: key, bytes: raced.size, orderId: data.orderId, invoiceNumber: data.invoiceNumber });
       }
