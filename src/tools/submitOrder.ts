@@ -49,6 +49,7 @@ export default new Autonomous.Tool({
   output: z.object({
     status: z.enum(['submitted_pending_staff_review', 'duplicate', 'staff_check', 'redirect']),
     orderWriteConfirmed: z.boolean(),
+    deliveryMode: z.enum(['JP_DOMESTIC_SIZE', 'JP_MYANMAR_PER_KG']).optional(),
     reason: z.string().optional(),
   }),
   handler: async (input) => {
@@ -211,6 +212,6 @@ export default new Autonomous.Tool({
     if (result.status !== 'created') {
       return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: result.reason }
     }
-    return { status: 'submitted_pending_staff_review' as const, orderWriteConfirmed: true }
+    return { status: 'submitted_pending_staff_review' as const, orderWriteConfirmed: true, deliveryMode: input.deliveryMode }
   },
 })
