@@ -1,0 +1,258 @@
+/**
+ * Staff packing review and Japan domestic delivery quote support.
+ * This file is designed to be copied into the existing Production Apps Script project.
+ * It does not create or alter any Sheets columns.
+ */
+const JP_PACKING_OPTIONS_ = [
+  {code:'60', label:'60 Size', feeIndex:3},
+  {code:'80', label:'80 Size', feeIndex:4},
+  {code:'100', label:'100 Size', feeIndex:5},
+  {code:'120', label:'120 Size', feeIndex:6},
+  {code:'140', label:'140 Size', feeIndex:7},
+  {code:'160', label:'160 Size', feeIndex:8},
+  {code:'170', label:'170 Size', feeIndex:9},
+  {code:'LP-LIGHT', label:'Letter Pack Light', feeIndex:11},
+  {code:'LP-PLUS', label:'Letter Pack Plus', feeIndex:12}
+];
+
+function buildPackingKeyboard_(orderIdValue, snapshotValue) {
+  const orderId = String(orderIdValue || '').trim();
+  let snapshot;
+  try { snapshot = JSON.parse(String(snapshotValue || '')); } catch (_) { return null; }
+  if (!/^SM-[A-Za-z0-9_-]{1,80}$/.test(orderId) ||
+      !snapshot || snapshot.version !== 2 ||
+      snapshot.deliveryMode !== 'JP_DOMESTIC_SIZE' ||
+      snapshot.packingType) return null;
+
+  const rows = [];
+  for (let i = 0; i < JP_PACKING_OPTIONS_.length; i += 2) {
+    const row = [];
+    JP_PACKING_OPTIONS_.slice(i, i + 2).forEach(function (option) {
+      const callbackData = 'pack:' + orderId + ':' + option.code;
+      if (Utilities.newBlob(callbackData).getBytes().length > 64) {
+        throw new Error('Packing callback data exceeds Telegram limit.');
+      }
+      row.push({text:option.label, callback_data:callbackData});
+    });
+    rows.push(row);
+  }
+  return rows;
+}
+
+function packingOptionByCode_(code) {
+  return JP_PACKING_OPTIONS_.find(function (option) { return option.code === code; }) || null;
+}
+
+function findUniqueOrderById_(sheet, orderId, orderCol) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error('Orders sheet has no data rows.');
+  const matches = sheet.getRange(2, orderCol['Order ID'] + 1, lastRow - 1, 1)
+    .createTextFinder(orderId).matchEntireCell(true).findAll();
+  if (matches.length !== 1) {
+    throw new Error('Order ID must match exactly one Orders row. Found: ' + matches.length);
+  }
+  return matches[0].getRow();
+}
+
+function getDomesticPackingFee_(sheet, origin, destination, option, expectedCurrency) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error('Delivery Rate sheet has no domestic rate rows.');
+  const rows = sheet.getRange(2, 8, lastRow - 1, 13).getDisplayValues(); // H:T
+  const matches = rows.filter(function (row) {
+    return String(row[0] || '').trim() === origin &&
+      String(row[1] || '').trim() === destination;
+  });
+  if (matches.length !== 1) {
+    throw new Error(matches.length === 0
+      ? 'No exact domestic rate row for ' + origin + ' → ' + destination + '.'
+      : 'Duplicate domestic rate rows for ' + origin + ' → ' + destination + '.');
+  }
+  const row = matches[0];
+  const currency = String(row[10] || '').trim(); // R
+  const rawFee = String(row[option.feeIndex] || '').replace(/,/g, '').trim();
+  if (currency !== expectedCurrency) throw new Error('Domestic delivery currency does not match the product currency.');
+  if (!/^\d+$/.test(rawFee)) throw new Error('Selected packing-size fee is blank or invalid in the domestic rate row.');
+  const fee = Number(rawFee);
+  if (!Number.isSafeInteger(fee) || fee <= 0) throw new Error('Selected packing-size fee must be a positive whole amount.');
+  return {fee:fee, currency:currency};
+}
+
+function handlePackingSelectionLocked_(callback, orderId, option) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const orders = ss && ss.getSheetByName('Orders');
+  const rates = ss && ss.getSheetByName('Delivery Rate');
+  if (!orders || !rates) throw new Error('Orders or Delivery Rate sheet is missing.');
+
+  const orderHeaders = orders.getRange(1, 1, 1, orders.getLastColumn())
+    .getDisplayValues()[0].map(function (v) { return String(v || '').trim(); });
+  const col = {};
+  orderHeaders.forEach(function (name, index) { col[name] = index; });
+  ['Order ID','Subtotal','Delivery Fee','Total','Order Status','Order Line Snapshot JSON']
+    .forEach(function (name) { if (col[name] === undefined) throw new Error('Orders missing header: ' + name); });
+
+  const rowNumber = findUniqueOrderById_(orders, orderId, col);
+  const rowRange = orders.getRange(rowNumber, 1, 1, orders.getLastColumn());
+  const row = rowRange.getDisplayValues()[0];
+  if (String(row[col['Order ID']] || '').trim() !== orderId) throw new Error('Order ID changed during packing selection.');
+  if (String(row[col['Order Status']] || '').trim().toUpperCase() !== 'PENDING') {
+    throw new Error('Only a Pending order can receive a packing selection.');
+  }
+
+  let snapshot;
+  try { snapshot = JSON.parse(String(row[col['Order Line Snapshot JSON']] || '')); }
+  catch (_) { throw new Error('Order snapshot is not valid JSON.'); }
+  if (!snapshot || snapshot.version !== 2 || snapshot.deliveryMode !== 'JP_DOMESTIC_SIZE' ||
+      !Array.isArray(snapshot.lines) || !snapshot.lines.length) {
+    throw new Error('Order does not contain the required Japan domestic order snapshot.');
+  }
+  if (snapshot.packingType) {
+    if (snapshot.packingType === option.label) {
+      telegramApi_('sendMessage', {
+        chat_id: callback.message.chat.id,
+        text: 'ℹ️ ' + orderId + ' မှာ ' + option.label + ' ကို ရွေးပြီးသားဖြစ်ပါတယ်။ ထပ်မံပြောင်းလဲခြင်းမပြုပါ။'
+      });
+      return {success:true, alreadySelected:true};
+    }
+    throw new Error('A different packing type is already saved for this Order ID. Manual review is required.');
+  }
+
+  const origin = String(PropertiesService.getScriptProperties().getProperty('JP_ORIGIN_PREFECTURE') || '').trim();
+  const destination = String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
+  if (!origin || !destination) throw new Error('JP_ORIGIN_PREFECTURE or the order destination prefecture is missing.');
+  if (!/^.{1,8}(都|道|府|県)$/.test(origin) || !/^.{1,8}(都|道|府|県)$/.test(destination)) {
+    throw new Error('Origin or destination must be a canonical Japanese prefecture name.');
+  }
+
+  let subtotal = 0;
+  let totalWeightKg = 0;
+  snapshot.lines.forEach(function (line) {
+    if (!line || !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
+        !Number.isSafeInteger(line.unitPrice) || line.unitPrice <= 0 ||
+        !Number.isFinite(line.unitWeightKg) || line.unitWeightKg <= 0 ||
+        line.currency !== snapshot.currency || typeof line.sale !== 'boolean') {
+      throw new Error('Order snapshot line data is incomplete or invalid.');
+    }
+    subtotal += line.quantity * line.unitPrice;
+    totalWeightKg += line.quantity * line.unitWeightKg;
+  });
+  if (subtotal !== snapshot.goodsSubtotal ||
+      String(row[col['Subtotal']] || '').replace(/,/g, '').trim() !== String(subtotal)) {
+    throw new Error('Order subtotal does not match the immutable product snapshot.');
+  }
+  if (Math.ceil(totalWeightKg) !== snapshot.billableWeightKg ||
+      Math.abs(totalWeightKg - snapshot.totalWeightKg) > 0.000001) {
+    throw new Error('Order weight does not match the immutable product snapshot.');
+  }
+  if ((option.code === 'LP-LIGHT' || option.code === 'LP-PLUS') && totalWeightKg > 4) {
+    throw new Error('Letter Pack is limited to 4 kg. Select a parcel size instead.');
+  }
+
+  const feeResult = getDomesticPackingFee_(rates, origin, destination, option, snapshot.currency);
+  const total = subtotal + feeResult.fee;
+  if (!Number.isSafeInteger(total)) throw new Error('Order total exceeds the supported amount range.');
+
+  snapshot.deliveryRoute = {
+    origin:origin,
+    destination:destination,
+    routeCode:'JP-DOMESTIC-SIZE'
+  };
+  snapshot.packingType = option.label;
+  snapshot.deliveryFee = feeResult.fee;
+  snapshot.total = total;
+  snapshot.packingSelectedAt = new Date().toISOString();
+
+  // Only H, I and T are updated. Other order/customer fields remain untouched.
+  orders.getRange(rowNumber, col['Delivery Fee'] + 1, 1, 2)
+    .setValues([[feeResult.fee, total]]);
+  orders.getRange(rowNumber, col['Order Line Snapshot JSON'] + 1)
+    .setValue(JSON.stringify(snapshot));
+  SpreadsheetApp.flush();
+
+  const sendResult = sendOrderQuoteToMessenger_(orderId);
+  const statusText = sendResult && sendResult.success
+    ? 'Customer delivery quote sent.'
+    : 'Packing saved, but customer quote was not confirmed. Staff must follow up manually.';
+  telegramApi_('sendMessage', {
+    chat_id: callback.message.chat.id,
+    text:'📦 PACKING SAVED\nOrder ID: ' + orderId +
+      '\nPacking: ' + option.label +
+      '\nDelivery Fee: ' + feeResult.fee + ' ' + feeResult.currency +
+      '\nTotal: ' + total + ' ' + feeResult.currency +
+      '\n' + statusText
+  });
+  return {success:true, orderId:orderId, packingType:option.label, deliveryFee:feeResult.fee, total:total, quoteSent:!!(sendResult && sendResult.success)};
+}
+
+function sendOrderQuoteToMessenger_(orderId) {
+  const props = PropertiesService.getScriptProperties();
+  const baseUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim().replace(/\/+$/, '');
+  const apiSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
+  const approvedUrl = 'https://shwe-mya-invoice.tz94s44kjv.workers.dev';
+  if (baseUrl !== approvedUrl || !apiSecret) {
+    return {success:false, reason:'worker_configuration_missing'};
+  }
+  try {
+    const response = UrlFetchApp.fetch(baseUrl + '/send-order-total', {
+      method:'post',
+      contentType:'application/json',
+      headers:{'X-API-Key':apiSecret},
+      payload:JSON.stringify({orderId:orderId}),
+      muteHttpExceptions:true
+    });
+    const status = response.getResponseCode();
+    let result = {};
+    try { result = JSON.parse(response.getContentText()); } catch (_) {}
+    return {success:status >= 200 && status < 300 && result.success === true &&
+      (result.status === 'sent' || result.status === 'already_sent'), status:status, result:result};
+  } catch (error) {
+    return {success:false, reason:'worker_request_failed'};
+  }
+}
+
+function getVerifiedOrderQuoteForMessenger_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const expected = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '');
+  if (!expected || String(payload && payload.secret || '') !== expected) {
+    return {success:false, authorized:false, reason:'unauthorized'};
+  }
+  const orderId = String(payload && payload.orderId || '').trim();
+  if (!/^SM-[A-Za-z0-9_-]{1,80}$/.test(orderId)) {
+    return {success:false, authorized:false, reason:'invalid_order_id'};
+  }
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const orders = ss && ss.getSheetByName('Orders');
+  if (!orders || orders.getLastRow() < 2) return {success:false, authorized:false, reason:'orders_unavailable'};
+  const headers = orders.getRange(1,1,1,orders.getLastColumn()).getDisplayValues()[0]
+    .map(function(v){return String(v||'').trim();});
+  const col = {};
+  headers.forEach(function(name,index){col[name]=index;});
+  ['Order ID','Customer Name','Subtotal','Delivery Fee','Total','Order Status','Order Line Snapshot JSON','Messenger PSID','Last Customer At']
+    .forEach(function(name){if(col[name]===undefined) throw new Error('Orders missing header: '+name);});
+  const rowNumber = findUniqueOrderById_(orders,orderId,col);
+  const values = orders.getRange(rowNumber,1,1,orders.getLastColumn()).getValues()[0];
+  const display = orders.getRange(rowNumber,1,1,orders.getLastColumn()).getDisplayValues()[0];
+  if (String(display[col['Order Status']]||'').trim().toUpperCase() !== 'PENDING') {
+    return {success:false,authorized:false,reason:'order_not_pending'};
+  }
+  let snapshot;
+  try {snapshot=JSON.parse(String(values[col['Order Line Snapshot JSON']]||''));}
+  catch(_){return {success:false,authorized:false,reason:'snapshot_invalid'};}
+  if (!snapshot || snapshot.version!==2 || snapshot.deliveryMode!=='JP_DOMESTIC_SIZE' ||
+      !snapshot.packingType || !Number.isSafeInteger(snapshot.goodsSubtotal) ||
+      !Number.isSafeInteger(snapshot.deliveryFee) || !Number.isSafeInteger(snapshot.total) ||
+      snapshot.total!==snapshot.goodsSubtotal+snapshot.deliveryFee) {
+    return {success:false,authorized:false,reason:'packing_quote_not_ready'};
+  }
+  const psid=String(display[col['Messenger PSID']]||'').trim();
+  const rawDate=values[col['Last Customer At']];
+  const date=rawDate instanceof Date?rawDate:new Date(String(rawDate||''));
+  if (!/^\d{5,30}$/.test(psid) || !Number.isFinite(date.getTime())) {
+    return {success:false,authorized:false,reason:'messenger_recipient_or_activity_missing'};
+  }
+  return {success:true,authorized:true,quote:{
+    orderId:orderId,psid:psid,lastCustomerMessageAt:date.toISOString(),
+    customerName:String(display[col['Customer Name']]||'').trim(),
+    currency:snapshot.currency,packingType:snapshot.packingType,
+    goodsSubtotal:snapshot.goodsSubtotal,deliveryFee:snapshot.deliveryFee,total:snapshot.total
+  }};
+}
