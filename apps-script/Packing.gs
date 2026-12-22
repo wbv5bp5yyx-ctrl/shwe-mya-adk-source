@@ -43,6 +43,10 @@ function packingOptionByCode_(code) {
   return JP_PACKING_OPTIONS_.find(function (option) { return option.code === code; }) || null;
 }
 
+function packingOptionByLabel_(label) {
+  return JP_PACKING_OPTIONS_.find(function (option) { return option.label === label; }) || null;
+}
+
 function findUniqueOrderById_(sheet, orderId, orderCol) {
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) throw new Error('Orders sheet has no data rows.');
@@ -242,6 +246,21 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
       !Number.isSafeInteger(snapshot.deliveryFee) || !Number.isSafeInteger(snapshot.total) ||
       snapshot.total!==snapshot.goodsSubtotal+snapshot.deliveryFee) {
     return {success:false,authorized:false,reason:'packing_quote_not_ready'};
+  }
+  const option=packingOptionByLabel_(snapshot.packingType);
+  const origin=String(snapshot.deliveryRoute && snapshot.deliveryRoute.origin || '').trim();
+  const destination=String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
+  if (!option || !origin || !destination) return {success:false,authorized:false,reason:'packing_route_missing'};
+  const rates=ss.getSheetByName('Delivery Rate');
+  if (!rates) return {success:false,authorized:false,reason:'delivery_rate_sheet_missing'};
+  let verifiedFee;
+  try { verifiedFee=getDomesticPackingFee_(rates,origin,destination,option,snapshot.currency).fee; }
+  catch (_) { return {success:false,authorized:false,reason:'delivery_rate_verification_failed'}; }
+  if (verifiedFee!==snapshot.deliveryFee ||
+      Number(String(display[col['Subtotal']]||'').replace(/,/g,''))!==snapshot.goodsSubtotal ||
+      Number(String(display[col['Delivery Fee']]||'').replace(/,/g,''))!==snapshot.deliveryFee ||
+      Number(String(display[col['Total']]||'').replace(/,/g,''))!==snapshot.total) {
+    return {success:false,authorized:false,reason:'order_amount_or_rate_mismatch'};
   }
   const psid=String(display[col['Messenger PSID']]||'').trim();
   const rawDate=values[col['Last Customer At']];
