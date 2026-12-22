@@ -13,6 +13,7 @@ import recommendation from '../../botpress-snapshot/playbooks/10-product-recomme
 import language from '../../botpress-snapshot/playbooks/11-language-handling.json'
 import recovery from '../../botpress-snapshot/playbooks/12-system-recovery.json'
 import admin from '../../botpress-snapshot/playbooks/00-admin-readonly-diagnostics.json'
+import { adkPlaybookOverrides } from './adkPlaybookOverrides'
 
 type Playbook = {
   id: string
@@ -35,7 +36,9 @@ function decodeBasicEntities(value: string): string {
     .replace(/&#39;/g, "'")
 }
 
-export const productionPlaybookIndex = playbooks.map((playbook) => [
+const customerPlaybooks = playbooks.filter(playbook => playbook.id !== '01MA1WY38D6BTABXTPHA17YN96')
+
+export const productionPlaybookIndex = customerPlaybooks.map((playbook) => [
   `- ${playbook.id}: ${playbook.title}`,
   `  Trigger: ${playbook.trigger.description}`,
   ...(playbook.trigger.useWhen ?? []).map((item) => `  Use when: ${item}`),
@@ -45,13 +48,15 @@ export const productionPlaybookIndex = playbooks.map((playbook) => [
 export function getProductionPlaybook(playbookId: string): {
   id: string; title: string; trigger: Playbook['trigger']; instructions: string
 } | null {
-  const playbook = playbooks.find(item => item.id === playbookId)
+  const playbook = customerPlaybooks.find(item => item.id === playbookId)
   if (!playbook) return null
+  const instructions = adkPlaybookOverrides[playbookId]
+  if (!instructions) return null
   return {
     id: playbook.id,
     title: playbook.title,
     trigger: playbook.trigger,
-    instructions: decodeBasicEntities(playbook.body.text),
+    instructions,
   }
 }
 
