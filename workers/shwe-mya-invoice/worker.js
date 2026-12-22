@@ -37,7 +37,8 @@ function invoiceHtml(data) {
     "<table><thead><tr><th>ပစ္စည်းအမည်</th><th class='num'>အရေအတွက်</th><th class='num'>တစ်ခုဈေး</th><th class='num'>စုစုပေါင်း</th></tr></thead><tbody>" +
     rows + "</tbody></table><table class='totals'><tbody><tr><td>ပစ္စည်းဖိုး</td><td class='num'>" + escapeHtml(amount(subtotal, currency)) +
     "</td></tr><tr><td>ပို့ခ</td><td class='num'>" + escapeHtml(amount(data.deliveryFee, currency)) +
-    "</td></tr><tr><td class='grand'>ကျသင့်ငွေစုစုပေါင်း</td><td class='num grand'>" + escapeHtml(amount(total, currency)) +
+    "</td></tr>" + (data.packingType ? "<tr><td>ထုပ်ပိုးအရွယ်အစား</td><td class='num'>" + escapeHtml(data.packingType) + "</td></tr>" : "") +
+    "<tr><td class='grand'>ကျသင့်ငွေစုစုပေါင်း</td><td class='num grand'>" + escapeHtml(amount(total, currency)) +
     "</td></tr></tbody></table><div class='thanks'>ဝယ်ယူအားပေးမှုအတွက် ကျေးဇူးတင်ပါသည်။<br>SHWE &amp; MYA</div></body></html>";
 }
 async function createPdf(env, data) {
@@ -71,6 +72,11 @@ function validateInvoice(data) {
     if (!Number.isSafeInteger(item.quantity * item.unitPrice)) return "Item line total is too large.";
   }
   if (!Number.isSafeInteger(data.deliveryFee) || data.deliveryFee < 0) return "deliveryFee must be a non-negative whole number.";
+  if (data.deliveryMode === "JP_DOMESTIC_SIZE" &&
+      !["60 Size","80 Size","100 Size","120 Size","140 Size","160 Size","170 Size","Letter Pack Light","Letter Pack Plus"].includes(data.packingType))
+    return "A valid staff-selected packing type is required for a Japan domestic invoice.";
+  if (data.deliveryMode !== "JP_DOMESTIC_SIZE" && data.packingType)
+    return "Packing type is only supported for Japan domestic size-based delivery.";
   const subtotal = data.items.reduce(function (sum, item) { return sum + item.quantity * item.unitPrice; }, 0);
   if (!Number.isSafeInteger(subtotal + data.deliveryFee)) return "Invoice total is too large.";
   return null;
@@ -122,6 +128,88 @@ function checkMessengerWindow(data) {
 }
 function deliveryMarkerOptions() {
   return { httpMetadata:{contentType:"application/json",cacheControl:"no-store"} };
+}
+
+async function fetchTrustedOrderQuote(env, orderId) {
+  if (!validId(orderId)) return {ok:false,status:400,error:"A valid orderId is required."};
+  const result = await callAppsScriptEvent(env, {event:"get_order_quote_for_messenger",orderId:orderId});
+  if (!result.ok || !result.data || !result.data.quote) {
+    return {ok:false,status:result.status || 403,error:result.error || "Apps Script did not authorize this order quote.",reason:result.reason || result.data?.reason || null};
+  }
+  const quote = result.data.quote;
+  if (quote.orderId !== orderId || !/^\\d{5,30}$/.test(String(quote.psid || "")) ||
+      !Number.isFinite(Date.parse(String(quote.lastCustomerMessageAt || ""))) ||
+      !["Ks","¥"].includes(quote.currency) ||
+      !Number.isSafeInteger(quote.goodsSubtotal) || quote.goodsSubtotal <= 0 ||
+      !Number.isSafeInteger(quote.deliveryFee) || quote.deliveryFee <= 0 ||
+      !Number.isSafeInteger(quote.total) || quote.total !== quote.goodsSubtotal + quote.deliveryFee ||
+      !String(quote.packingType || "").trim()) {
+    return {ok:false,status:409,error:"Trusted order quote failed validation."};
+  }
+  return {ok:true,data:quote};
+}
+
+async function sendOrderTotalToMessenger(env, requestData) {
+  const orderId = String(requestData && requestData.orderId || "").trim();
+  const trusted = await fetchTrustedOrderQuote(env, orderId);
+  if (!trusted.ok) return {status:trusted.status,body:{success:false,error:trusted.error,reason:trusted.reason || null}};
+  const quote = trusted.data;
+  const windowCheck = checkMessengerWindow({lastCustomerMessageAt:quote.lastCustomerMessageAt});
+  if (!windowCheck.ok) return {status:windowCheck.status,body:{success:false,error:windowCheck.error}};
+  const tokenStatus = await metaTokenStatus(env);
+  if (!tokenStatus.valid) return {status:502,body:{success:false,error:"PAGE_ACCESS_TOKEN is invalid.",tokenStatus}};
+  if (tokenStatus.pagesMessaging !== "granted") return {status:403,body:{success:false,error:"pages_messaging permission is not granted.",tokenStatus}};
+  if (!env.INVOICE_BUCKET) return {status:503,body:{success:false,error:"Private quote-delivery marker storage is unavailable."}};
+
+  const markerKey = "order-quotes/" + orderId + ".json";
+  const existing = await env.INVOICE_BUCKET.get(markerKey);
+  if (existing) {
+    let prior = null;
+    try { prior = await existing.json(); } catch (_) {}
+    if (prior && prior.status === "sent" && prior.psid === quote.psid) {
+      return {status:200,body:{success:true,status:"already_sent",orderId:orderId,metaMessageId:prior.metaMessageId || null}};
+    }
+    return {status:409,body:{success:false,error:"A prior order-total message has an unresolved or completed marker; automatic retry is blocked.",priorStatus:prior && prior.status || "unreadable"}};
+  }
+
+  const started = {orderId:orderId,psid:quote.psid,status:"sending",startedAt:new Date().toISOString(),lastCustomerMessageAt:quote.lastCustomerMessageAt};
+  const lock = await env.INVOICE_BUCKET.put(markerKey,JSON.stringify(started),{
+    onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/json",cacheControl:"no-store"}
+  });
+  if (!lock) return {status:409,body:{success:false,error:"Another request already owns this order-total delivery."}};
+
+  const money = function(value) {
+    const formatted = new Intl.NumberFormat("en-US",{maximumFractionDigits:0}).format(value);
+    return quote.currency === "¥" ? "¥" + formatted : formatted + " Ks";
+  };
+  const message =
+    "Shwe & Mya — အော်ဒါကျသင့်ငွေ အတည်ပြုချက်\\n\\n" +
+    "Order ID: " + orderId + "\\n" +
+    "ထုပ်ပိုးအရွယ်အစား: " + quote.packingType + "\\n" +
+    "ပစ္စည်းဖိုး: " + money(quote.goodsSubtotal) + "\\n" +
+    "ပို့ဆောင်ခ: " + money(quote.deliveryFee) + "\\n" +
+    "စုစုပေါင်းကျသင့်ငွေ: " + money(quote.total) + "\\n\\n" +
+    "ငွေပေးချေမှု ဆက်လုပ်ရန် ဒီ Messenger စကားဝိုင်းမှာ “ဆက်လုပ်ပါ” လို့ ပြန်ပို့ပေးပါရှင့်။";
+
+  try {
+    const sent = await metaCall("me/messages",env.PAGE_ACCESS_TOKEN,{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({recipient:{id:quote.psid},messaging_type:"RESPONSE",message:{text:message}})
+    });
+    if (!sent.ok || !sent.body.message_id) {
+      const failed = {...started,status:sent.ok ? "unknown" : "failed",metaStatus:sent.status,
+        metaError:sent.body.error?.message || "Messenger send did not return a message ID.",failedAt:new Date().toISOString()};
+      await env.INVOICE_BUCKET.put(markerKey,JSON.stringify(failed),{httpMetadata:{contentType:"application/json",cacheControl:"no-store"}});
+      return {status:502,body:{success:false,error:"Order total could not be confirmed as delivered; automatic retry is blocked.",metaStatus:sent.status}};
+    }
+    const completed = {...started,status:"sent",metaMessageId:sent.body.message_id,sentAt:new Date().toISOString()};
+    await env.INVOICE_BUCKET.put(markerKey,JSON.stringify(completed),{httpMetadata:{contentType:"application/json",cacheControl:"no-store"}});
+    return {status:200,body:{success:true,status:"sent",orderId:orderId,metaMessageId:sent.body.message_id}};
+  } catch (_) {
+    const unknown = {...started,status:"unknown",failedAt:new Date().toISOString()};
+    await env.INVOICE_BUCKET.put(markerKey,JSON.stringify(unknown),{httpMetadata:{contentType:"application/json",cacheControl:"no-store"}});
+    return {status:502,body:{success:false,error:"Order total delivery outcome is unknown; automatic retry is blocked."}};
+  }
 }
 
 async function fetchTrustedInvoiceData(env, requestData) {
@@ -549,7 +637,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "shwe-mya-invoice", status: "ok", pdfBinding: !!env.BROWSER, r2Binding: !!env.INVOICE_BUCKET, authConfigured: !!env.APPS_SCRIPT_WEBHOOK_SECRET, imageAuthConfigured: !!env.BOTPRESS_IMAGE_API_KEY, diagnosticAuthConfigured: !!env.READONLY_DIAGNOSTIC_API_KEY });
     }
-    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image" && url.pathname !== "/botpress/secure" && url.pathname !== "/botpress/diagnostic") || (request.method !== "GET" && request.method !== "POST"))
+    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image" && url.pathname !== "/send-order-total" && url.pathname !== "/botpress/secure" && url.pathname !== "/botpress/diagnostic") || (request.method !== "GET" && request.method !== "POST"))
       return json({ error: "Not Found" }, 404);
     const expected = url.pathname === "/botpress/diagnostic"
       ? env.READONLY_DIAGNOSTIC_API_KEY
@@ -561,6 +649,7 @@ export default {
     if (!expectedKey || !received || !constantTimeStringEqual(received, expectedKey)) return json({ error: "Unauthorized" }, 401);
     if (request.method === "GET" && url.pathname === "/meta/token-check") { try { return json(await metaTokenStatus(env)); } catch (e) { return json({error:"Meta token check failed",detail:String(e.message || e)},502); } }
     if (request.method === "POST" && url.pathname === "/send-invoice") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendInvoiceToMessenger(env,d); return json(result.body,result.status); }
+    if (request.method === "POST" && url.pathname === "/send-order-total") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendOrderTotalToMessenger(env,d); return json(result.body,result.status); }
     if (request.method === "POST" && url.pathname === "/send-product-image") { let d; try { d=await request.json(); } catch (_) { return json({error:"Invalid JSON"},400); } const result=await sendProductImageToMessenger(env,d); return json(result.body,result.status); }
     if (request.method === "POST" && url.pathname === "/botpress/secure") {
       let d; try { d=await request.json(); } catch (_) { return json({success:false,reason:"invalid_json",readOnly:true},400); }
