@@ -12,6 +12,19 @@ function isCanonicalJapanesePrefecture_(value) {
   return JP_PREFECTURES_.indexOf(String(value || '').trim()) !== -1;
 }
 
+function getUniqueDomesticOriginPrefecture_(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error('Delivery Rate sheet has no domestic rate rows.');
+  const origins = sheet.getRange(2, 8, lastRow - 1, 1).getDisplayValues()
+    .map(function (row) { return String(row[0] || '').trim(); })
+    .filter(function (value) { return value !== ''; });
+  const uniqueOrigins = Array.from(new Set(origins));
+  if (uniqueOrigins.length !== 1 || !isCanonicalJapanesePrefecture_(uniqueOrigins[0])) {
+    throw new Error('Delivery Rate H column must contain exactly one canonical Shwe & Mya dispatch prefecture. Found: ' + uniqueOrigins.join(', '));
+  }
+  return uniqueOrigins[0];
+}
+
 function isEligibleDomesticFreeDelivery_(currency, lines, subtotal) {
   return currency === '¥' &&
     Array.isArray(lines) && lines.length > 0 &&
@@ -154,12 +167,13 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
   }
 
   const snapshotOrigin = String(snapshot.deliveryRoute && snapshot.deliveryRoute.origin || '').trim();
-  const configuredOrigin = String(PropertiesService.getScriptProperties().getProperty('JP_ORIGIN_PREFECTURE') || '').trim();
-  // Prefer a trusted per-order origin already stored in T; otherwise use the owner-configured fixed origin.
-  const origin = isCanonicalJapanesePrefecture_(snapshotOrigin) ? snapshotOrigin : configuredOrigin;
+  // H (発送元) is the trusted dispatch-origin source in Delivery Rate; I (都道府県) is the customer destination prefecture.
+  const origin = isCanonicalJapanesePrefecture_(snapshotOrigin)
+    ? snapshotOrigin
+    : getUniqueDomesticOriginPrefecture_(rates);
   const destination = String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
   if (!isCanonicalJapanesePrefecture_(origin) || !isCanonicalJapanesePrefecture_(destination)) {
-    throw new Error('A canonical origin and destination prefecture are required. Confirm the dispatch origin source; do not guess.');
+    throw new Error('Delivery Rate H must contain one canonical dispatch prefecture and the order must have a canonical destination prefecture.');
   }
 
   let subtotal = 0;
@@ -377,7 +391,12 @@ function diagnosePackingSetup_() {
   const actualRates = rates
     ? rates.getRange(1,8,1,13).getDisplayValues()[0].map(function(v){return String(v||'').trim();})
     : [];
-  const origin = String(props.getProperty('JP_ORIGIN_PREFECTURE') || '').trim();
+  let sheetOrigin = null;
+  let sheetOriginError = null;
+  if (rates) {
+    try { sheetOrigin = getUniqueDomesticOriginPrefecture_(rates); }
+    catch (error) { sheetOriginError = String(error.message || error); }
+  }
   const workerUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim();
   const secretConfigured = !!String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
   return {
@@ -386,9 +405,9 @@ function diagnosePackingSetup_() {
     ordersAtoTHeadersMatch:expectedOrders.every(function(v,i){return actualOrders[i]===v;}),
     domesticRateSheetExists:!!rates,
     domesticRateHeadersHTMatch:expectedRates.every(function(v,i){return actualRates[i]===v;}),
-    fixedOriginFallbackConfigured:isCanonicalJapanesePrefecture_(origin),
-    fixedOriginFallback:origin || null,
-    perOrderOriginSupported:true,
+    deliveryRateHOriginUnique:isCanonicalJapanesePrefecture_(sheetOrigin),
+    deliveryRateHOrigin:sheetOrigin,
+    deliveryRateHOriginError:sheetOriginError,
     invoiceWorkerUrlApproved:workerUrl==='https://shwe-mya-invoice.tz94s44kjv.workers.dev',
     appsScriptWorkerSecretConfigured:secretConfigured,
     noSheetsWrites:true,
