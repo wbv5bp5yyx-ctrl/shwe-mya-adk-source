@@ -12,20 +12,20 @@ function numericCell(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-export default new Autonomous.Tool({
+export function createDomesticQuoteTool(context: { channel: string; messengerPsid: string }) {
+  return new Autonomous.Tool({
   name: 'continueDomesticOrderAfterPacking',
   description: 'After the customer says ဆက်လုပ်ပါ/Continue, find exactly one Pending domestic order by the current Messenger PSID, verify its staff-selected packing and totals, then call the idempotent Worker order-total sender once. Never use latest-row lookup, never retry, and never expose weight.',
   input: z.object({
-    channel: z.string().describe('Current conversation channel. Must be Messenger.'),
-    messengerPsid: z.string().describe('Exact numeric @conversation.messenger_userId from the current Messenger conversation.'),
   }),
   output: z.object({
     status: z.enum(['sent', 'already_sent', 'not_ready', 'staff_check', 'unknown']),
     orderId: z.string().optional(),
     reason: z.string().optional(),
   }),
-  handler: async ({ channel, messengerPsid }) => {
-    const psid = messengerPsid.trim()
+  handler: async () => {
+    const channel = context.channel
+    const psid = context.messengerPsid.trim()
     if (!/messenger/i.test(channel) || !/^\d{5,30}$/.test(psid)) {
       return { status: 'staff_check' as const, reason: 'messenger_channel_or_psid_unavailable' }
     }
@@ -94,4 +94,5 @@ export default new Autonomous.Tool({
       return { status: 'unknown' as const, orderId: valid[0].orderId, reason: 'send_outcome_unknown_do_not_retry' }
     }
   },
-})
+  })
+}
