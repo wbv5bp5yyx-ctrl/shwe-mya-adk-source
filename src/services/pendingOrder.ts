@@ -12,7 +12,7 @@ export async function appendPendingOrder(
   order: NewOrderRecord,
   idempotencyKey: string,
 ): Promise<PendingOrderResult> {
-  if (!idempotencyKey.trim() || !order.messengerPsid.trim() ||
+  if (!idempotencyKey.trim() ||
       !order.customerName.trim() || !order.phone.trim() || !order.address.trim() ||
       !order.preferredDeliveryDate.trim() || !order.preferredDeliveryTime.trim() ||
       !order.createdAt.trim() || !order.products.trim() || !order.quantities.trim()) {
