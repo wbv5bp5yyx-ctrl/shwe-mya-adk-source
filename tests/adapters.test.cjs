@@ -13,14 +13,24 @@ const productRows = [
   ['SM-065', 'ငါးရံ့ခြောက်', '', 'ငါးခြောက်', '1 ထုပ်', '1200', '', 'No', '4', '', '0.4', '¥', '2027-01-01'],
 ]
 
-test('read-only product and delivery adapters use exact ranges and ROWS', async () => {
+test('read-only product adapter scans 40-row chunks, stops after two empty chunks and rereads exact rows', async () => {
   const calls = []
   const client = {
     getValues: async input => {
       calls.push(input)
-      if (input.range.includes('Products')) return { range: input.range, majorDimension: 'ROWS', values: productRows }
-      if (input.range.includes('Delivery Rate')) return { values: [['SMDL-001', 'Japan', 'Yangon', '800', '¥', 'Yes']] }
-      throw new Error('unexpected range')
+      const range = input.range
+      if (range === "'Products'!B2:B41") return { values: [['ငါးနုသန်းခြောက်'], ['ငါးရံ့ခြောက်']] }
+      if (range === "'Products'!D2:D41") return { values: [['ငါးခြောက်'], ['ငါးခြောက်']] }
+      if (range === "'Products'!A2:A41") return { values: [['SM-064'], ['SM-065']] }
+      if (range === "'Products'!B42:B81" || range === "'Products'!B82:B121" ||
+          range === "'Products'!D42:D81" || range === "'Products'!D82:D121" ||
+          range === "'Products'!A42:A81" || range === "'Products'!A82:A121") return { values: [] }
+      if (range === "'Products'!A2:M2") return { values: [productRows[0]] }
+      if (range === "'Products'!A3:M3") return { values: [productRows[1]] }
+      if (range === "'Products'!B2:E2") return { values: [['ငါးနုသန်းခြောက်', '', 'ငါးခြောက်', '10သား']] }
+      if (range === "'Products'!B3:E3") return { values: [['ငါးရံ့ခြောက်', '', 'ငါးခြောက်', '1 ထုပ်']] }
+      if (range === "'Delivery Rate'!A2:F") return { values: [['SMDL-001', 'Japan', 'Yangon', '800', '¥', 'Yes']] }
+      throw new Error('unexpected range: ' + range)
     },
   }
   const config = { spreadsheetId: 'approved-sheet' }
@@ -29,9 +39,15 @@ test('read-only product and delivery adapters use exact ranges and ROWS', async 
   assert.equal(name.ok, true)
   assert.equal(name.rows.length, 1)
   assert.equal(name.rows[0].expiryDate, '')
+  assert.equal(name.rows[0].rowNumber, 2)
   const category = await products.findByCategoryContains('ငါးခြောက်')
   assert.equal(category.ok, true)
   assert.equal(category.rows.length, 2)
+  assert.equal(category.rows[0].sku, '')
+  assert.equal(category.rows[0].rowNumber, 2)
+  const selected = await products.findByRowNumber(3)
+  assert.equal(selected.ok, true)
+  assert.equal(selected.rows[0].sku, 'SM-065')
   const sku = await products.findByExactSku('SM-064')
   assert.equal(sku.ok, true)
   assert.equal(sku.rows.length, 1)
@@ -39,7 +55,7 @@ test('read-only product and delivery adapters use exact ranges and ROWS', async 
   assert.equal(routes.ok, true)
   assert.equal(routes.rows[0].ratePerKg, 800)
   assert.ok(calls.every(call => call.majorDimension === 'ROWS'))
-  assert.ok(calls.some(call => call.range === "'Products'!A2:M"))
+  assert.ok(calls.filter(call => call.range.includes('Products') && /:[A-Z]\\d+$/.test(call.range)).length >= 3)
   assert.ok(calls.some(call => call.range === "'Delivery Rate'!A2:F"))
 })
 
