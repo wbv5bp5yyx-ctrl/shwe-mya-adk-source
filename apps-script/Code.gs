@@ -965,20 +965,39 @@ function findActivePaymentProofOrder_(ss, psid) {
   try { snapshot = JSON.parse(snapshotText); }
   catch (_) { return { matched: false, reason: 'order_snapshot_invalid_json', orderId: orderId }; }
 
-  if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.lines) ||
-      snapshot.lines.length < 1 || snapshot.lines.length > 100 ||
+  const domesticSizeOrder = !!snapshot &&
+    snapshot.version === 2 &&
+    snapshot.deliveryMode === 'JP_DOMESTIC_SIZE';
+  const legacyPerKgOrder = !!snapshot &&
+    snapshot.version === 1 &&
+    snapshot.deliveryMode === 'JP_MYANMAR_PER_KG';
+
+  if (!snapshot || (!domesticSizeOrder && !legacyPerKgOrder) ||
+      !Array.isArray(snapshot.lines) || snapshot.lines.length < 1 || snapshot.lines.length > 100 ||
       (snapshot.currency !== 'Ks' && snapshot.currency !== '¥') ||
       typeof snapshot.capturedAt !== 'string' || !snapshot.capturedAt.trim() ||
-      !snapshot.deliveryRoute || !String(snapshot.deliveryRoute.origin || '').trim() ||
-      !String(snapshot.deliveryRoute.destination || '').trim() ||
-      !String(snapshot.deliveryRoute.routeCode || '').trim() ||
-      !Number.isFinite(snapshot.deliveryRatePerKg) || snapshot.deliveryRatePerKg <= 0 ||
+      !snapshot.deliveryRoute || !String(snapshot.deliveryRoute.destination || '').trim() ||
       !Number.isFinite(snapshot.deliveryFee) || snapshot.deliveryFee < 0 ||
       !Number.isSafeInteger(snapshot.goodsSubtotal) || snapshot.goodsSubtotal <= 0 ||
       !Number.isFinite(snapshot.totalWeightKg) || snapshot.totalWeightKg <= 0 ||
       !Number.isSafeInteger(snapshot.billableWeightKg) || snapshot.billableWeightKg <= 0 ||
       !Number.isSafeInteger(snapshot.total) || snapshot.total <= 0) {
     return { matched: false, reason: 'order_snapshot_invalid_shape', orderId: orderId };
+  }
+
+  if (domesticSizeOrder) {
+    const allowedPacking = ['60 Size','80 Size','100 Size','120 Size','140 Size','160 Size','170 Size','Letter Pack Light','Letter Pack Plus'];
+    if (!String(snapshot.deliveryRoute.origin || '').trim() ||
+        !String(snapshot.deliveryRoute.routeCode || '').trim() ||
+        !allowedPacking.includes(snapshot.packingType) ||
+        !Number.isSafeInteger(snapshot.baseDeliveryFee) || snapshot.baseDeliveryFee <= 0 ||
+        typeof snapshot.freeDelivery !== 'boolean') {
+      return { matched: false, reason: 'domestic_packing_data_missing', orderId: orderId };
+    }
+  } else if (!String(snapshot.deliveryRoute.origin || '').trim() ||
+      !String(snapshot.deliveryRoute.routeCode || '').trim() ||
+      !Number.isFinite(snapshot.deliveryRatePerKg) || snapshot.deliveryRatePerKg <= 0) {
+    return { matched: false, reason: 'per_kg_route_missing', orderId: orderId };
   }
 
   let subtotal = 0;
@@ -997,8 +1016,38 @@ function findActivePaymentProofOrder_(ss, psid) {
     totalWeightKg += line.quantity * line.unitWeightKg;
   }
   const billableWeightKg = Math.ceil(totalWeightKg);
-  // Japan → Myanmar per-kilogram delivery always charges the A:F route rate.
-  const expectedDeliveryFee = billableWeightKg * snapshot.deliveryRatePerKg;
+  let expectedDeliveryFee;
+  if (domesticSizeOrder) {
+    if ((snapshot.packingType === 'Letter Pack Light' || snapshot.packingType === 'Letter Pack Plus') &&
+        totalWeightKg > 4) {
+      return { matched: false, reason: 'letter_pack_weight_exceeded', orderId: orderId };
+    }
+    const eligibleFreeDelivery = snapshot.currency === '¥' &&
+      snapshot.lines.every(function (line) { return line.sale === false; }) &&
+      subtotal >= 8000;
+    if (snapshot.freeDelivery !== eligibleFreeDelivery) {
+      return { matched: false, reason: 'domestic_free_delivery_flag_invalid', orderId: orderId };
+    }
+    const option = packingOptionByLabel_(snapshot.packingType);
+    const rates = ss.getSheetByName('Delivery Rate');
+    if (!option || !rates) return { matched: false, reason: 'domestic_rate_source_missing', orderId: orderId };
+    let verifiedBaseFee;
+    try {
+      verifiedBaseFee = getDomesticPackingFee_(
+        rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination,
+        option, snapshot.currency
+      ).fee;
+    } catch (_) {
+      return { matched: false, reason: 'domestic_rate_revalidation_failed', orderId: orderId };
+    }
+    if (verifiedBaseFee !== snapshot.baseDeliveryFee) {
+      return { matched: false, reason: 'domestic_base_fee_mismatch', orderId: orderId };
+    }
+    expectedDeliveryFee = eligibleFreeDelivery ? 0 : verifiedBaseFee;
+  } else {
+    // Japan → Myanmar per-kilogram routes always charge the verified A:F rate.
+    expectedDeliveryFee = billableWeightKg * snapshot.deliveryRatePerKg;
+  }
   if (Math.abs(subtotal - snapshot.goodsSubtotal) > 0.000001 ||
       Math.abs(totalWeightKg - snapshot.totalWeightKg) > 0.000001 ||
       billableWeightKg !== snapshot.billableWeightKg ||
