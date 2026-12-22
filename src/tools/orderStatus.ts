@@ -11,7 +11,7 @@ export default new Autonomous.Tool({
     messengerPsid: z.string().optional().describe('Exact current Messenger PSID if available; never guess or substitute.'),
   }),
   output: z.object({
-    status: z.enum(['matched', 'not_found', 'staff_check']),
+    status: z.enum(['matched', 'packing_pending', 'not_found', 'staff_check']),
     orderStatus: z.string().optional(),
     paymentStatus: z.string().optional(),
     total: z.number().optional(),
@@ -39,6 +39,9 @@ export default new Autonomous.Tool({
       return { status: 'staff_check' as const, reason: 'order_match_not_unique_or_incomplete' }
     }
     const row = matches[0].values
+    if (String(row[0] ?? '').trim() !== orderId.trim()) {
+      return { status: 'staff_check' as const, reason: 'order_id_exact_match_failed' }
+    }
     const normalizedPhone = String(registeredPhone).replace(/\D/g, '')
     const rowPhone = String(row[14] ?? '').replace(/\D/g, '')
     if (!normalizedPhone || rowPhone !== normalizedPhone) {
@@ -62,16 +65,31 @@ export default new Autonomous.Tool({
       ? 'Paid'
       : payment.payment?.status === 'rejected'
         ? 'Rejected'
-        : 'Awaiting staff verification'
+        : payment.payment?.status === 'not_received'
+          ? 'Not received'
+          : 'Awaiting staff verification'
     const packingType = snapshot.version === 2 && snapshot.packingType.trim()
       ? snapshot.packingType
       : undefined
-
+    const orderStatus = String(row[10] ?? '').trim()
+    if (snapshot.version === 2 && !packingType) {
+      return {
+        status: 'packing_pending' as const,
+        orderStatus,
+        paymentStatus,
+        currency: snapshot.currency,
+        trackingAvailable: false,
+      }
+    }
+    const total = Number(row[8])
+    if (!Number.isFinite(total) || total <= 0) {
+      return { status: 'staff_check' as const, reason: 'order_total_invalid' }
+    }
     return {
       status: 'matched' as const,
-      orderStatus: String(row[10] ?? '').trim(),
+      orderStatus,
       paymentStatus,
-      total: Number(row[8]),
+      total,
       currency: snapshot.currency,
       packingType,
       trackingAvailable: false,
