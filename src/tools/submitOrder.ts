@@ -25,12 +25,11 @@ function stableRequestKey(input: Record<string, unknown>): string {
   return `sm-${(hash >>> 0).toString(16).padStart(8, '0')}`
 }
 
-export default new Autonomous.Tool({
+export function createSubmitOrderTool(context: { conversationId: string; messengerPsid: string }) {
+  return new Autonomous.Tool({
   name: 'submitConfirmedOrder',
   description: 'Append exactly one customer-confirmed order to the approved Orders A:T sheet. Re-read exact SKUs and delivery data, build an immutable snapshot, and use idempotency. Call only after the customer confirms the complete order summary. Never claim an Order ID or staff notification was sent; Apps Script handles those asynchronously.',
   input: z.object({
-    conversationId: z.string().min(1).describe('Exact active conversation ID from the runtime context, never customer-supplied.'),
-    messengerPsid: z.string().optional().describe('Exact current Messenger PSID if already available; otherwise pass an empty string. Never substitute another identifier.'),
     customerName: z.string().min(1),
     phone: z.string().min(1),
     address: z.string().min(1),
@@ -53,7 +52,7 @@ export default new Autonomous.Tool({
     reason: z.string().optional(),
   }),
   handler: async (input) => {
-    const psid = (input.messengerPsid || '').trim()
+    const psid = context.messengerPsid.trim()
     if (psid && !/^\d{5,30}$/.test(psid)) {
       return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'invalid_messenger_psid' }
     }
@@ -174,7 +173,7 @@ export default new Autonomous.Tool({
       orderLineSnapshotJson: snapshotJson,
     }
     const key = stableRequestKey({
-      conversationId: input.conversationId,
+      conversationId: context.conversationId,
       customerName: record.customerName,
       phone: record.phone,
       address: record.address,
@@ -214,4 +213,5 @@ export default new Autonomous.Tool({
     }
     return { status: 'submitted_pending_staff_review' as const, orderWriteConfirmed: true, deliveryMode: input.deliveryMode }
   },
-})
+  })
+}
