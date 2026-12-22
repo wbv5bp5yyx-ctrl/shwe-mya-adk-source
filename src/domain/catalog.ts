@@ -29,10 +29,32 @@ export function customerRetailPrice(product: ProductRow): { price: number; curre
   return { price: product.retailPrice, currency };
 }
 // Wholesale price is intentionally excluded from every customer-facing formatter.
+export function normalizeExpiryDate(value: string): { iso: string; display: string } | null {
+  const text = value.trim()
+  let year: number
+  let month: number
+  let day: number
+  const iso = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(text)
+  if (iso) {
+    year = Number(iso[1]); month = Number(iso[2]); day = Number(iso[3])
+  } else {
+    const dayFirst = /^(\\d{1,2})([./-])(\\d{1,2})\\2(\\d{4})$/.exec(text)
+    if (!dayFirst) return null
+    day = Number(dayFirst[1]); month = Number(dayFirst[3]); year = Number(dayFirst[4])
+  }
+  if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return null
+  const parsed = new Date(0)
+  parsed.setUTCFullYear(year, month - 1, day)
+  parsed.setUTCHours(0, 0, 0, 0)
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) return null
+  const isoDate = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  const display = `${String(day).padStart(2, '0')}.${String(month).padStart(2, '0')}.${String(year).padStart(4, '0')}`
+  return { iso: isoDate, display }
+}
+
 export function isExpired(expiryDate: string, yangonDate: string): boolean | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || !/^\d{4}-\d{2}-\d{2}$/.test(yangonDate)) return null;
-  const [y,m,d] = expiryDate.split("-").map(Number);
-  const parsed = new Date(Date.UTC(y, m - 1, d));
-  if (parsed.getUTCFullYear() !== y || parsed.getUTCMonth() !== m - 1 || parsed.getUTCDate() !== d) return null;
-  return expiryDate < yangonDate;
+  const normalizedExpiry = normalizeExpiryDate(expiryDate)
+  const normalizedToday = normalizeExpiryDate(yangonDate)
+  if (!normalizedExpiry || !normalizedToday || normalizedToday.iso !== yangonDate) return null
+  return normalizedExpiry.iso < normalizedToday.iso
 }
