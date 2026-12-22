@@ -18,6 +18,23 @@
     "mcp-servers.json",
     "knowledge-status.json",
     "faqs.md",
-    "publish-readiness.json"
+    "publish-readiness.json",
+    "faqs.json"
+  ],
+  "availableToolCount": 36,
+  "faqCount": 6,
+  "knowledgeFileCount": 0,
+  "channelIntent": {
+    "messenger": "enabled_unverified",
+    "telegram": "enabled_unverified"
+  },
+  "escalation": {
+    "nativeDeskEnabled": false,
+    "source": "agent-escalation.json"
+  },
+  "globalInstructionsFile": "botpress-snapshot/agent-instructions.json",
+  "faqFiles": [
+    "botpress-snapshot/faqs.json",
+    "botpress-snapshot/faqs.md"
   ]
 }
