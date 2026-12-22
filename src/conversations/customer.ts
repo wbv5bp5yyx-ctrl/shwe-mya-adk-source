@@ -48,17 +48,18 @@ export default new Conversation({
     const messageTags = (message as { tags?: Record<string, string> } | undefined)?.tags ?? {}
     const senderPsid = messageTags['messenger:senderId'] ?? ''
     const userTagPsid = (user.tags as Record<string, string>)['messenger:id'] ?? ''
+    const activeMessengerPsid = senderPsid && userTagPsid && senderPsid === userTagPsid ? userTagPsid : ''
 
     // Trusted identities are captured in closures and never exposed as model-supplied tool arguments.
     const tools = [
       lookupProducts,
       quoteDelivery,
-      createSubmitOrderTool({ conversationId: conversation.id, messengerPsid: senderPsid }),
+      createSubmitOrderTool({ conversationId: conversation.id, messengerPsid: activeMessengerPsid }),
       createOrderDiagnosticTool({ messageSenderPsid: senderPsid, userTagPsid }),
-      createOrderStatusTool(senderPsid),
-      createDomesticQuoteTool({ channel, messengerPsid: senderPsid }),
+      createOrderStatusTool(activeMessengerPsid),
+      createDomesticQuoteTool({ channel, messengerPsid: activeMessengerPsid }),
       notifyHandover,
-      createProductImageTool(senderPsid),
+      createProductImageTool(activeMessengerPsid),
     ]
 
     await execute({
