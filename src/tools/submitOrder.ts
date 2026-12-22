@@ -25,7 +25,7 @@ function stableRequestKey(input: Record<string, unknown>): string {
   return `sm-${(hash >>> 0).toString(16).padStart(8, '0')}`
 }
 
-export function createSubmitOrderTool(context: { conversationId: string; messengerPsid: string }) {
+export function createSubmitOrderTool(context: { conversationId: string; confirmationMessageId: string; messengerPsid: string }) {
   return new Autonomous.Tool({
   name: 'submitConfirmedOrder',
   description: 'Append exactly one customer-confirmed order to the approved Orders A:T sheet. Re-read exact SKUs and delivery data, build an immutable snapshot, and use idempotency. Call only after the customer confirms the complete order summary. Never claim an Order ID or staff notification was sent; Apps Script handles those asynchronously.',
@@ -52,6 +52,9 @@ export function createSubmitOrderTool(context: { conversationId: string; messeng
     reason: z.string().optional(),
   }),
   handler: async (input) => {
+    if (!context.conversationId.trim() || !context.confirmationMessageId.trim()) {
+      return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'trusted_idempotency_context_missing' }
+    }
     const psid = context.messengerPsid.trim()
     if (psid && !/^\d{5,30}$/.test(psid)) {
       return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'invalid_messenger_psid' }
@@ -180,6 +183,7 @@ export function createSubmitOrderTool(context: { conversationId: string; messeng
     }
     const key = stableRequestKey({
       conversationId: context.conversationId,
+      confirmationMessageId: context.confirmationMessageId,
       customerName: record.customerName,
       phone: record.phone,
       address: record.address,
