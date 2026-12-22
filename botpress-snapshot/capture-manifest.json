@@ -1,0 +1,23 @@
+{
+  "source": "Production Bot Draft read-only capture",
+  "capturedAt": "2026-12-23",
+  "revision": 1797960375183,
+  "playbookCount": 13,
+  "toolInventoryFile": "botpress-snapshot/agent-tools.json",
+  "toolInventoryCount": 113,
+  "legacyAgentConfig": {
+    "file": "botpress-snapshot/agent-config.json",
+    "capturedDraftRevision": 1797527307500,
+    "warning": "Older snapshot; do not treat as current."
+  },
+  "capturedFiles": [
+    "agent-identity.json",
+    "agent-instructions.json",
+    "agent-escalation.json",
+    "agent-channels.json",
+    "mcp-servers.json",
+    "knowledge-status.json",
+    "faqs.md",
+    "publish-readiness.json"
+  ]
+}
