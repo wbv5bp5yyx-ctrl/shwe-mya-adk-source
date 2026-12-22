@@ -1,3 +1,10 @@
+function isEligibleDomesticFreeDelivery_(currency, lines, subtotal) {
+  return currency === '¥' &&
+    Array.isArray(lines) && lines.length > 0 &&
+    lines.every(function (line) { return !!line && line.sale === false; }) &&
+    Number.isSafeInteger(subtotal) && subtotal >= 8000;
+}
+
 /**
  * Staff packing review and Japan domestic delivery quote support.
  * This file is designed to be copied into the existing Production Apps Script project.
@@ -164,9 +171,7 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
   }
 
   const feeResult = getDomesticPackingFee_(rates, origin, destination, option, snapshot.currency);
-  const freeDelivery = snapshot.currency === '¥' &&
-    snapshot.lines.every(function (line) { return line.sale === false; }) &&
-    subtotal >= 8000;
+  const freeDelivery = isEligibleDomesticFreeDelivery_(snapshot.currency, snapshot.lines, subtotal);
   const chargedDeliveryFee = freeDelivery ? 0 : feeResult.fee;
   const total = subtotal + chargedDeliveryFee;
   if (!Number.isSafeInteger(total)) throw new Error('Order total exceeds the supported amount range.');
@@ -298,9 +303,7 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
   let verifiedFee;
   try { verifiedFee=getDomesticPackingFee_(rates,origin,destination,option,snapshot.currency).fee; }
   catch (_) { return {success:false,authorized:false,reason:'delivery_rate_verification_failed'}; }
-  const eligibleFreeDelivery = snapshot.currency==='¥' &&
-    snapshot.lines.every(function(line){return line.sale===false;}) &&
-    snapshot.goodsSubtotal>=8000;
+  const eligibleFreeDelivery = isEligibleDomesticFreeDelivery_(snapshot.currency, snapshot.lines, snapshot.goodsSubtotal);
   const expectedChargedFee = eligibleFreeDelivery ? 0 : verifiedFee;
   if (verifiedFee!==snapshot.baseDeliveryFee ||
       snapshot.freeDelivery!==eligibleFreeDelivery ||
