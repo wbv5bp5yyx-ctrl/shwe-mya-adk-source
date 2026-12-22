@@ -70,3 +70,18 @@ The 13 workflow groups are:
 ## Safety boundary
 
 This branch is source-only. No Production Bot publish, Production Sheet write, Apps Script deployment, Cloudflare deployment, Messenger/Telegram connection change, customer message, staff notification, or invoice send was performed. Do not deploy this source to Production until every blocker above is closed and the owner separately approves the production cutover.
+
+## Additional source and destination blockers
+
+- The source has no `agent.json` project link. This is intentional to avoid making Production Bot the default deploy target. Whether the unlinked project can pass `adk check` and `adk export` is unverified.
+- The current Production LLM provider/model selection was not exposed by the available read-only Botpress metadata calls. `defaultModels` is not guessed or pinned.
+- The configured Apps Script Web App URL is hidden by the Botpress tool-inspection API; the ADK configuration key `appsScriptWebAppUrl` must be populated in the destination account.
+- Secret values are not copied. Destination setup requires `HANDOVER_WEBHOOK_SECRET`, `APPS_SCRIPT_WEBHOOK_SECRET`, and `IMAGE_API_KEY` to be configured securely.
+- Google Sheets, Messenger and Telegram integration dependencies/configuration are Cloud-side. The captured Draft shows Messenger and Telegram enabled but operational delivery unverified; Webchat Classic is delivery-enabled but unmanaged in the Draft. No channel is connected by this source branch.
+- The captured Google Drive MCP servers have expired authentication and are not required for the customer workflow; do not enable them by default.
+- The captured Draft has six structured FAQs and zero Knowledge files. Native Desk escalation is disabled; fixed Apps Script human-handover notification remains the intended route.
+- Promotion values other than exact `No` remain staff-confirmation-only. No unverified promotion price is calculated or displayed.
+- Payment-proof intake still depends on the Meta Page webhook and Apps Script/Worker relay. The source contains the relay code, but Meta subscription state and live delivery were not verified.
+- The existing Apps Script notification trigger is reported by the user as installed, but trigger state and deployed Code.gs hash cannot be read through the available connectors.
+- ADK archive import does not migrate Botpress Cloud-side integration configuration, channel connections, Tables rows, Knowledge data or Conversations. These require separate destination-account setup and controlled cutover.
+- No production Botpress publish, Cloudflare deploy, Apps Script deploy, Sheet write, Messenger send, Telegram send, or payment/order test was performed.
