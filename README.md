@@ -66,3 +66,13 @@ Both `shwe-mya-invoice` (production) and `shwe-mya-invoice-test` (test) are depl
 - Production R2 `invoices/` currently has no PDF objects. No live invoice PDF, R2 storage or Messenger delivery E2E has been verified.
 - Apps Script deployment is user-reported but its active version and Script Properties remain independently unreadable. Botpress Draft is ready but no published agent definition exists; live customer messaging remains unpublished.
 - PR #2 remains Draft and unmerged. Syntax and static checks passed; the full adapter tests, typecheck and ADK build remain unverified.
+
+## ADK 2.0 reconstruction (2026-12-23)
+
+- ADK CLI is pinned independently at @botpress/adk-cli@2.0.6; runtime is pinned at @botpress/runtime@2.0.7. These are the latest stable 2.0 package releases identified during this migration; the 3.0 line is still beta and is intentionally excluded.
+- Node.js baseline is 22 or newer. TypeScript is pinned at 5.9.3.
+- Production Bot Draft revision 1797960375183 has been captured into botpress-snapshot/playbooks/ (13 complete workflow JSON definitions), playbook-index.json, and a sanitized agent-tools.json inventory (113 tool entries; no secret values).
+- src/conversations/workflowCatalog.ts loads all 13 captured workflow specifications into the ADK customer conversation. The customer conversation currently exposes the catalog lookup, private image-send, and fixed human-handover tools.
+- agent.config.ts declares per-environment service configuration and optional secrets. No secret values, Botpress account tokens, or integration credentials are committed.
+- This is an in-progress source conversion, not yet a complete validated ADK backup. Remaining work includes the full order/checkout, domestic packing/quote, payment-proof, order-status, refund and tracking tool bindings; integration dependency snapshot; package lockfile; full ADK check/build/export/import validation; and regression coverage.
+- Production Bot, Production Sheet, Cloudflare deployment, Apps Script deployment, Messenger/Telegram connections, and publishing have not been changed by this reconstruction branch.
