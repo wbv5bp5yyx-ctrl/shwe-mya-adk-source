@@ -1,5 +1,5 @@
 import { Conversation, user } from '@botpress/runtime'
-import { productionPlaybookInstructions } from './workflowCatalog'
+import { productionAgentInstructions, productionFaqInstructions, productionPlaybookInstructions } from './workflowCatalog'
 import lookupProducts from '../tools/productLookup'
 import notifyHandover from '../tools/humanHandover'
 import { createProductImageTool } from '../tools/productImage'
@@ -11,6 +11,12 @@ import { createDomesticQuoteTool } from '../tools/domesticQuote'
 
 const customerInstructions = `
 You are the customer-facing assistant for Shwe & Mya.
+
+Global Production Agent Instructions:
+${productionAgentInstructions}
+
+Production FAQs:
+${productionFaqInstructions}
 
 The complete Production Draft workflow catalog is appended below. Treat each workflow as an executable policy specification. Select the single most relevant workflow from the trigger conditions, follow its execution order and preserve its exclusions. If workflows overlap, honor explicit priority rules in the workflow text.
 
