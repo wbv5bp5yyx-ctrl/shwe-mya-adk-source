@@ -5,7 +5,7 @@ This branch contains the proposed source changes for staff-assigned Order IDs, b
 ## Files in this branch
 
 - `apps-script/Code.gs` — bounded row-isolated Telegram notifications, staff-assigned Order ID handling, packing callback routing, domestic invoice validation, and domestic payment-proof matching.
-- `apps-script/Packing.gs` — new staff packing-size callback, exact H+I+J delivery-rate lookup, Letter Pack checks, quote relay, and read-only preflight.
+- `apps-script/Packing.gs` — new staff packing-size callback, exact H+I delivery-rate lookup (J is informational region metadata), Letter Pack checks, quote relay, and read-only preflight.
 - `apps-script/Invoice.gs` — invoice integration; existing payment-confirmed invoice gate is preserved.
 - `workers/shwe-mya-invoice/worker.js` — proposed Worker additions for Messenger delivery of the staff-approved order total and packing type on the final invoice.
 
@@ -15,8 +15,8 @@ The dispatch origin is read from Delivery Rate column H (`発送元`); no separa
 
 - Column H must contain exactly one distinct, nonblank canonical Japanese prefecture across the domestic rate rows. The code derives that value and uses it as the Shwe & Mya dispatch origin.
 - Column I (`都道府県`) is the customer's destination prefecture/district.
-- Column J (`地域`) contains the customer's destination city name.
-- The exact rate row is matched using H (dispatch origin) + I (destination prefecture) + J (destination city). I disambiguates city names that may repeat in different prefectures; the fee is selected from K:Q or S:T on that exact city row.
+- Column J (`地域`) contains the destination's regional classification (for example `関東`), not a city or ward.
+- The exact rate row is matched using H (dispatch origin) + I (destination prefecture) only. J is informational metadata and is ignored by lookup. The fee is selected from K:Q or S:T on the unique H+I row.
 - If H contains multiple different origins, blank-only data, or a noncanonical value, the callback stops safely rather than guessing. If Shwe & Mya uses multiple dispatch origins, the owner must approve a trusted per-order origin source before implementation.
 
 Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must remain unchanged.
@@ -39,7 +39,7 @@ Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must r
 - For a domestic order whose Order ID is still blank, the staff notification's packing buttons carry the immutable requestKey stored in Orders column T. After staff assigns a unique Order ID, the callback resolves the exact row by requestKey and verifies that the assigned Order ID uniquely identifies the same row before changing delivery fee, total or snapshot.
 - Domestic orders use T JSON object version 2 with `deliveryMode: "JP_DOMESTIC_SIZE"`. Japan → Myanmar per-kilogram orders retain version 1 and the existing A:F route calculation.
 - Staff buttons select 60/80/100/120/140/160/170 Size, Letter Pack Light, or Letter Pack Plus. Before staff assigns an Order ID, callback data carries the immutable requestKey; after assignment the callback verifies the exact row and unique Order ID. No “latest row” lookup is used.
-- Domestic rate lookup requires an exact Delivery Rate H (origin) + I (destination prefecture) + J (destination city) match, with fee columns K:Q or S:T and currency R. H:T headers are checked exactly and fees are tax-inclusive.
+- Domestic rate lookup requires an exact Delivery Rate H (origin) + I (destination prefecture) match only. J (`地域`) is a regional label such as `関東` and is not a lookup key. The H+I pair must resolve to exactly one row; duplicate H+I rows fail safely. Fees come from K:Q or S:T and currency from R. H:T headers are checked exactly and fees are tax-inclusive.
 - Letter Pack is blocked above 4 kg. Selecting Light/Plus is the staff's explicit confirmation of the corresponding thickness category (Light ≤3 cm; Plus >3 cm).
 - Domestic free delivery is applied only when currency is ¥, every line is confirmed non-sale, and goods subtotal is at least ¥8,000. A sale line or Ks currency means the table fee is charged. Japan → Myanmar per-kilogram shipping always charges the A:F rate.
 - Apps Script updates only Orders H, I and T after staff selection. Payment proof still creates/links a pending payment record; only the existing staff Confirm callback marks Paid and triggers the final invoice.
