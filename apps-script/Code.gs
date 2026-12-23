@@ -360,217 +360,194 @@ return result.result;
  * Called while processStaffNotifications() holds the script lock.
  * Uses the existing Orders!A column; no new sheet or column is required.
  */
-function generateUniqueOrderId_(ordersSheet, orderIdColumn) {
-  const timezone = Session.getScriptTimeZone() || 'Asia/Yangon';
-  const datePart = Utilities.formatDate(new Date(), timezone, 'yyyyMMdd');
-  const lastRow = ordersSheet.getLastRow();
-  const existingIds = new Set(
-    lastRow >= 2
-      ? ordersSheet.getRange(2, orderIdColumn, lastRow - 1, 1)
-          .getDisplayValues()
-          .map(function (row) { return String(row[0] || '').trim(); })
-          .filter(Boolean)
-      : []
-  );
+const STAFF_NOTIFICATION_BATCH_LIMIT = 10;
 
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const suffix = Utilities.getUuid().replace(/-/g, '').slice(-12).toUpperCase();
-    const candidate = 'SM-' + datePart + '-' + suffix;
-    if (!existingIds.has(candidate)) return candidate;
-  }
-  throw new Error('Could not allocate a unique Order ID after 20 attempts.');
-}
-
+/**
+ * Bounded, row-isolated staff notifications.
+ * Order IDs remain staff-assigned. A request-key packing callback can locate
+ * a domestic order after staff assigns its Order ID in the sheet.
+ * SENDING/UNKNOWN are never automatically retried because delivery may have
+ * succeeded before a timeout or interrupted execution.
+ */
 function processStaffNotifications() {
-const lock = LockService.getScriptLock();
-
-if (!lock.tryLock(10000)) return;
-
-try {
-const ss = SpreadsheetApp.getActiveSpreadsheet();
-
-const configs = [
-  {
-    name: 'Orders',
-    required: [
-      'Order ID', 'Customer Name', 'Products', 'Total',
-      'Order Line Snapshot JSON'
-    ],
-    fields: [
-      'Order ID', 'Customer ID', 'Customer Name',
-      'Telegram/User ID', 'Products', 'Quantity',
-      'Subtotal', 'Delivery Fee', 'Total',
-      'Address', 'Order Status'
-    ]
-  },
-  {
-    name: 'Payments',
-    required: [
-      'Payment ID', 'Order ID', 'Amount',
-      'Payment Status'
-    ],
-    fields: [
-      'Payment ID', 'Order ID', 'Amount', 'Currency',
-      'Payment Method', 'Proof Reference', 'Payment Status'
-    ]
-  }
-];
-
-configs.forEach(config => {
-  const sheet = ss.getSheetByName(config.name);
-
-  if (!sheet) {
-    throw new Error('Missing sheet: ' + config.name);
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    Logger.log('Staff notification processor skipped: another run holds the lock.');
+    return { attempted: 0, sent: 0, unknown: 0, errors: 0, batchLimit: STAFF_NOTIFICATION_BATCH_LIMIT };
   }
 
-  const lastRow = sheet.getLastRow();
-  const lastCol = sheet.getLastColumn();
+  let attempted = 0;
+  let sent = 0;
+  let unknown = 0;
+  let errors = 0;
 
-  if (lastRow < 2) return;
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) throw new Error('Active spreadsheet is unavailable.');
 
-  const headers = sheet
-    .getRange(1, 1, 1, lastCol)
-    .getDisplayValues()[0];
-
-  const col = {};
-
-  headers.forEach((h, i) => {
-    col[String(h).trim()] = i;
-  });
-
-  config.fields.concat(config.required).forEach(h => {
-    if (col[h] === undefined) {
-      throw new Error(
-        config.name + ': Missing header ' + h
-      );
-    }
-  });
-
-  if (
-    col['Notification Sent'] === undefined ||
-    col['Notified At'] === undefined
-  ) {
-    throw new Error(
-      config.name + ': Tracking columns missing.'
-    );
-  }
-
-  const sentCol = col['Notification Sent'];
-  const notifiedCol = col['Notified At'];
-
-  const rows = sheet
-    .getRange(2, 1, lastRow - 1, lastCol)
-    .getDisplayValues();
-
-  rows.forEach((row, index) => {
-    const rowNumber = index + 2;
-
-    if (
-      String(row[sentCol] || '').trim().toUpperCase() === 'YES'
-    ) {
-      return;
-    }
-
-    // Order ID is generated only after the rest of the order notification
-    // fields are complete. This keeps the existing A:T schema unchanged.
-    const requiredForCompleteness = config.name === 'Orders'
-      ? config.required.filter(h => h !== 'Order ID')
-      : config.required;
-    const complete = requiredForCompleteness.every(h =>
-      String(row[col[h]] || '').trim() !== ''
-    );
-
-    if (!complete) return;
-
-    if (config.name === 'Orders' &&
-        !String(row[col['Order ID']] || '').trim()) {
-      const generatedOrderId = generateUniqueOrderId_(sheet, col['Order ID'] + 1);
-      sheet.getRange(rowNumber, col['Order ID'] + 1).setValue(generatedOrderId);
-      row[col['Order ID']] = generatedOrderId;
-    }
-
-    if (config.name === 'Payments') {
-      const status = String(
-        row[col['Payment Status']] || ''
-      ).trim().toUpperCase();
-
-      if (
-        !['PENDING', 'PENDING VERIFICATION',
-          'AWAITING VERIFICATION'].includes(status)
-      ) {
-        return;
-      }
-    }
-
-    let keyboard = null;
-    if (config.name === 'Orders') {
-      keyboard = buildPackingKeyboard_(row[col['Order ID']], row[col['Order Line Snapshot JSON']]);
-    }
-    const domesticPackingPending = config.name === 'Orders' && !!keyboard;
-
-    const lines = config.fields.map(h => {
-      if (domesticPackingPending && h === 'Delivery Fee') {
-        return 'Delivery Fee: Pending staff packing selection';
-      }
-      if (domesticPackingPending && h === 'Total') {
-        return 'Provisional Total (goods only): ' + (String(row[col['Subtotal']] || '').trim() || '-');
-      }
-      const value = row[col[h]];
-      return h + ': ' + (String(value || '').trim() || '-');
-    });
-
-    if (domesticPackingPending) {
-      lines.push('Packing: Staff selection required');
-      lines.push('Letter Pack Light: thickness ≤3cm and weight ≤4kg; Letter Pack Plus: thickness >3cm and weight ≤4kg. Staff button selection confirms thickness eligibility.');
-    }
-
-    if (config.name === 'Payments') {
-      const paymentId = String(
-        row[col['Payment ID']]
-      ).trim();
-
-      const confirmData = 'pay:C:' + paymentId;
-      const rejectData = 'pay:R:' + paymentId;
-
-      if (
-        Utilities.newBlob(confirmData).getBytes().length > 64 ||
-        Utilities.newBlob(rejectData).getBytes().length > 64
-      ) {
-        throw new Error(
-          'Payment ID is too long for Telegram buttons: ' +
-          paymentId
-        );
-      }
-
-      keyboard = [
-        [
-          {
-            text: '✅ CONFIRM',
-            callback_data: confirmData
-          },
-          {
-            text: '❌ REJECT',
-            callback_data: rejectData
-          }
+    const configs = [
+      {
+        name: 'Orders',
+        required: ['Order ID', 'Customer Name', 'Products', 'Total', 'Order Line Snapshot JSON'],
+        fields: [
+          'Order ID', 'Customer ID', 'Customer Name',
+          'Telegram/User ID', 'Products', 'Quantity',
+          'Subtotal', 'Delivery Fee', 'Total',
+          'Address', 'Order Status'
         ]
-      ];
+      },
+      {
+        name: 'Payments',
+        required: ['Payment ID', 'Order ID', 'Amount', 'Payment Status'],
+        fields: [
+          'Payment ID', 'Order ID', 'Amount', 'Currency',
+          'Payment Method', 'Proof Reference', 'Payment Status'
+        ]
+      }
+    ];
+
+    for (const config of configs) {
+      if (attempted >= STAFF_NOTIFICATION_BATCH_LIMIT) break;
+
+      try {
+        const sheet = ss.getSheetByName(config.name);
+        if (!sheet) throw new Error('Missing sheet: ' + config.name);
+
+        const lastRow = sheet.getLastRow();
+        const lastCol = sheet.getLastColumn();
+        if (lastRow < 2 || lastCol < 1) continue;
+
+        const headers = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
+        const col = {};
+        headers.forEach((header, index) => {
+          col[String(header).trim()] = index;
+        });
+
+        config.fields.concat(config.required).forEach(header => {
+          if (col[header] === undefined) {
+            throw new Error(config.name + ': Missing header ' + header);
+          }
+        });
+        if (col['Notification Sent'] === undefined || col['Notified At'] === undefined) {
+          throw new Error(config.name + ': Notification tracking columns are missing.');
+        }
+
+        const sentCol = col['Notification Sent'];
+        const notifiedCol = col['Notified At'];
+        const rows = sheet.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
+
+        for (let index = 0; index < rows.length; index++) {
+          if (attempted >= STAFF_NOTIFICATION_BATCH_LIMIT) break;
+
+          const row = rows[index];
+          const rowNumber = index + 2;
+          const state = String(row[sentCol] || '').trim().toUpperCase();
+          if (['YES', 'SENDING', 'UNKNOWN', 'ERROR'].includes(state)) continue;
+
+          // Order ID is intentionally not required to be populated: staff assigns it
+          // after reviewing the order. The immutable snapshot/requestKey identifies
+          // the row for the domestic packing callback until then.
+          const requiredForCompleteness = config.name === 'Orders'
+            ? config.required.filter(header => header !== 'Order ID')
+            : config.required;
+          const complete = requiredForCompleteness.every(header =>
+            String(row[col[header]] || '').trim() !== ''
+          );
+          if (!complete) continue;
+
+          let keyboard = null;
+          let message = '';
+          try {
+            if (config.name === 'Payments') {
+              const status = String(row[col['Payment Status']] || '').trim().toUpperCase();
+              if (!['PENDING', 'PENDING VERIFICATION', 'AWAITING VERIFICATION'].includes(status)) {
+                continue;
+              }
+
+              const paymentId = String(row[col['Payment ID']] || '').trim();
+              const confirmData = 'pay:C:' + paymentId;
+              const rejectData = 'pay:R:' + paymentId;
+              if (
+                Utilities.newBlob(confirmData).getBytes().length > 64 ||
+                Utilities.newBlob(rejectData).getBytes().length > 64
+              ) {
+                throw new Error('Payment ID exceeds Telegram callback data limit.');
+              }
+              keyboard = [[
+                { text: '✅ CONFIRM', callback_data: confirmData },
+                { text: '❌ REJECT', callback_data: rejectData }
+              ]];
+            } else {
+              keyboard = buildPackingKeyboard_(row[col['Order ID']], row[col['Order Line Snapshot JSON']]);
+            }
+
+            const domesticPackingPending = config.name === 'Orders' && !!keyboard;
+            const lines = config.fields.map(header => {
+              if (domesticPackingPending && header === 'Delivery Fee') {
+                return 'Delivery Fee: Pending staff packing selection';
+              }
+              if (domesticPackingPending && header === 'Total') {
+                return 'Provisional Total (goods only): ' + (String(row[col['Subtotal']] || '').trim() || '-');
+              }
+              const value = row[col[header]];
+              return header + ': ' + (String(value || '').trim() || '-');
+            });
+            if (domesticPackingPending) {
+              lines.push('Packing: Staff selection required');
+              lines.push('Assign the Order ID in the Orders sheet before selecting a packing option.');
+              lines.push('Letter Pack Light: thickness ≤3cm and weight ≤4kg; Letter Pack Plus: thickness >3cm and weight ≤4kg.');
+            }
+            message =
+              (config.name === 'Orders' ? '🛍 NEW ORDER' : '💳 PAYMENT REVIEW REQUIRED') +
+              '\n\n' + lines.join('\n');
+          } catch (prepareError) {
+            errors++;
+            try {
+              sheet.getRange(rowNumber, sentCol + 1).setValue('ERROR');
+            } catch (_) {}
+            Logger.log(config.name + ' row ' + rowNumber + ': notification preparation failed; manual review required. ' +
+              String(prepareError && prepareError.message || prepareError).substring(0, 300));
+            continue;
+          }
+
+          attempted++;
+          try {
+            sheet.getRange(rowNumber, sentCol + 1).setValue('SENDING');
+            sendStaffTelegram_(message, keyboard);
+            sheet.getRange(rowNumber, notifiedCol + 1).setValue(new Date());
+            sheet.getRange(rowNumber, sentCol + 1).setValue('YES');
+            sent++;
+          } catch (sendError) {
+            try {
+              sheet.getRange(rowNumber, sentCol + 1).setValue('UNKNOWN');
+            } catch (stateError) {
+              Logger.log(config.name + ' row ' + rowNumber + ': could not persist UNKNOWN state.');
+            }
+            unknown++;
+            Logger.log(config.name + ' row ' + rowNumber + ': delivery outcome requires manual review; no retry will occur. ' +
+              String(sendError && sendError.message || sendError).substring(0, 300));
+          }
+        }
+      } catch (configError) {
+        errors++;
+        Logger.log(config.name + ' notification scan failed; continuing with the next sheet. ' +
+          String(configError && configError.message || configError).substring(0, 300));
+      }
     }
 
-    const message =
-      (config.name === 'Orders'
-        ? '🛍 NEW ORDER'
-        : '💳 PAYMENT REVIEW REQUIRED') +
-      '\n\n' + lines.join('\n');
-
-    sendStaffTelegram_(message, keyboard);
-
-    sheet.getRange(rowNumber, sentCol + 1).setValue('YES');
-    sheet.getRange(rowNumber, notifiedCol + 1).setValue(new Date());
-  });
-});
-} finally {
-lock.releaseLock();
-}
+    const summary = {
+      attempted: attempted,
+      sent: sent,
+      unknown: unknown,
+      errors: errors,
+      batchLimit: STAFF_NOTIFICATION_BATCH_LIMIT,
+      limitReached: attempted >= STAFF_NOTIFICATION_BATCH_LIMIT
+    };
+    Logger.log('Staff notification batch summary: ' + JSON.stringify(summary));
+    return summary;
+  } finally {
+    lock.releaseLock();
+  }
 }
 function checkNotificationSetup() {
 const props = PropertiesService.getScriptProperties();
