@@ -21,6 +21,7 @@ test('route-only delivery lookup accepts one exact active row and fails closed o
   assert.equal(lookupDeliveryRate({ origin: 'Japan', destination: 'Yangon', routeRows: [...routeRows, ...routeRows] }).reason, 'duplicate_active_routes')
   assert.equal(lookupDeliveryRate({ origin: 'Myanmar', destination: 'Japan', routeRows }).status, 'redirect')
   assert.equal(lookupDeliveryRate({ origin: 'Japan', destination: 'Tokyo', routeRows }).status, 'staff_packing_required')
+  assert.equal(lookupDeliveryRate({ origin: '埼玉県', destination: '東京都', routeRows }).status, 'staff_packing_required')
 })
 
 test('ADK workflow routing excludes the internal admin test and contains no legacy Botpress tool calls', () => {
