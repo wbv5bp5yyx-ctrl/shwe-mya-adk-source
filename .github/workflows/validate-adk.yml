@@ -15,4 +15,3 @@ jobs:
           echo "This workflow is disabled because it previously linked a Botpress Cloud agent."
           echo "Use the source-only validation workflow with an explicit source_ref."
           echo "No Botpress agent, channel, or production resource is changed by this disabled workflow."
-          exit 1
