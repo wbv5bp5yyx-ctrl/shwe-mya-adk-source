@@ -1,0 +1,75 @@
+{
+  "draftRevision": 1797960375183,
+  "publishedRevision": 1797752780339,
+  "hasUnpublishedChanges": true,
+  "runtime": "ready",
+  "canPublish": true,
+  "blockers": [],
+  "checklist": {
+    "stage": "live",
+    "mandatoryCompleted": 4,
+    "mandatoryTotal": 4,
+    "items": [
+      {
+        "id": "knowledge_reviewed",
+        "label": "Knowledge base is relevant and sufficient",
+        "mandatory": true,
+        "completed": true,
+        "evidence": {
+          "status": "satisfied",
+          "summary": "1 knowledge item is indexed."
+        }
+      },
+      {
+        "id": "escalation_reviewed",
+        "label": "Escalation path makes sense",
+        "mandatory": true,
+        "completed": true,
+        "evidence": {
+          "status": "unsatisfied",
+          "summary": "Review and configure the escalation path."
+        }
+      },
+      {
+        "id": "preview_tested",
+        "label": "Agent has been tested in Preview or a simulation",
+        "mandatory": true,
+        "completed": true,
+        "evidence": {
+          "status": "satisfied",
+          "summary": "10 simulations have been run."
+        }
+      },
+      {
+        "id": "channels_reviewed",
+        "label": "Channels reach your customers where they are",
+        "mandatory": true,
+        "completed": true,
+        "evidence": {
+          "status": "satisfied",
+          "summary": "2 channels connected."
+        }
+      },
+      {
+        "id": "playbooks_reviewed",
+        "label": "Playbooks cover the core jobs",
+        "mandatory": false,
+        "completed": true,
+        "evidence": {
+          "status": "satisfied",
+          "summary": "13 core playbooks configured."
+        }
+      },
+      {
+        "id": "tools_reviewed",
+        "label": "Available tools are connected",
+        "mandatory": false,
+        "completed": true,
+        "evidence": {
+          "status": "satisfied",
+          "summary": "36 tools available."
+        }
+      }
+    ]
+  }
+}

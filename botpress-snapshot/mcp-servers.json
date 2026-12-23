@@ -1,0 +1,107 @@
+{
+  "servers": [
+    {
+      "id": "srv_727faa2604824291",
+      "name": "Google Drive",
+      "url": "https://drivemcp.googleapis.com/mcp/v1",
+      "enabledInDraft": false,
+      "authType": "oauth",
+      "signedIn": false,
+      "headerNames": [],
+      "lastTest": {
+        "status": "error",
+        "at": "2026-12-18T02:21:42.101Z",
+        "error": "Google Drive's sign-in expired. Reconnect it to keep using its tools."
+      },
+      "tools": []
+    },
+    {
+      "id": "srv_356128f578c447f5",
+      "name": "Botpress Google Drive",
+      "url": "https://drivemcp.googleapis.com/mcp/v1",
+      "enabledInDraft": true,
+      "authType": "oauth",
+      "signedIn": false,
+      "headerNames": [],
+      "lastTest": {
+        "status": "error",
+        "at": "2026-12-18T02:21:42.510Z",
+        "error": "Botpress Google Drive's sign-in expired. Reconnect it to keep using its tools."
+      },
+      "tools": [
+        {
+          "name": "botpress_google_drive_add_comment_reply",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_copy_file",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_create_file",
+          "enabled": true
+        },
+        {
+          "name": "botpress_google_drive_download_file_content",
+          "enabled": true
+        },
+        {
+          "name": "botpress_google_drive_get_file_metadata",
+          "enabled": true
+        },
+        {
+          "name": "botpress_google_drive_get_file_permissions",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_get_shared_drive_metadata",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_list_file_revisions",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_list_recent_files",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_list_shared_drives",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_read_file_content",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_request_access",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_resolve_comment_thread",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_search_files",
+          "enabled": true
+        },
+        {
+          "name": "botpress_google_drive_share_file",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_trash_file",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_update_file",
+          "enabled": false
+        },
+        {
+          "name": "botpress_google_drive_upload_file_revision",
+          "enabled": true
+        }
+      ]
+    }
+  ]
+}
