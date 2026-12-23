@@ -58,3 +58,12 @@ export function isExpired(expiryDate: string, yangonDate: string): boolean | nul
   if (!normalizedExpiry || !normalizedToday || normalizedToday.iso !== yangonDate) return null
   return normalizedExpiry.iso < normalizedToday.iso
 }
+
+export function currentYangonDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Yangon",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
