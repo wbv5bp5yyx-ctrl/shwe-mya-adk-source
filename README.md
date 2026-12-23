@@ -4,6 +4,15 @@ This branch reconstructs the Production Bot Draft as an ADK 2.0 source project. 
 
 **Migration branch:** [adk2-full-workflow-reconstruction-2026-12-23](https://github.com/wbv5bp5yyx-ctrl/shwe-mya-adk-source/tree/adk2-full-workflow-reconstruction-2026-12-23)
 
+## Multi-account backup and failover foundation
+
+The separate planning branch [multi-account-backup-foundation-2026-12-23](https://github.com/wbv5bp5yyx-ctrl/shwe-mya-adk-source/tree/multi-account-backup-foundation-2026-12-23) adds:
+
+- [Multi-account architecture, phases, safety rules and ChatGPT account 2 handoff](docs/MULTI_ACCOUNT_BACKUP_FOUNDATION.md)
+- [Non-secret A/B/C/D account registry template](config/account-registry.example.json)
+
+This is planning and source preparation only. No backup accounts are connected, no archive has been validated, and no bot has been deployed or connected to Messenger. Keep GitHub as the canonical source, keep B/C/D disconnected from Messenger, and require explicit approval before production changes.
+
 ## Toolchain pins
 
 | Component | Exact pin |
