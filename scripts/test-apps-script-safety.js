@@ -1,13 +1,117 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
 assert.match(source, /ScriptApp\.getService\(\)\.getUrl\(\)/);
 assert.doesNotMatch(source, /https:\/\/script\.google\.com\/macros\/s\//);
 assert.doesNotMatch(source, /function\s+inspectTestOrder\s*\(/);
 assert.match(source, /oi\['Order Line Snapshot JSON'\]\s*!==\s*19/);
-assert.match(source, /function\\s+inspectBackendConfiguration\\s*\\(/);
-assert.match(source, /function\\s+testStaffTelegramNotification\\s*\\(/);
+assert.match(source, /function\s+inspectBackendConfiguration\s*\(/);
+assert.match(source, /function\s+testStaffTelegramNotification\s*\(/);
 assert.match(source, /STAFF_TELEGRAM_TEST_STATUS/);
 assert.match(source, /staffNotificationTriggerCount/);
-console.log('Apps Script deployment and invoice safety checks passed (8 assertions).');
+assert.match(source, /const STAFF_NOTIFICATION_BATCH_LIMIT = 10/);
+assert.doesNotMatch(source, /function\\s+generateUniqueOrderId_\\s*\\(/);
+assert.doesNotMatch(source, /generateUniqueOrderId_\\s*\\(/);
+assert.match(source, /setValue\\('SENDING'\\)/);
+assert.match(source, /setValue\\('UNKNOWN'\\)/);
+assert.match(source, /limitReached: attempted >= STAFF_NOTIFICATION_BATCH_LIMIT/);
+console.log('Apps Script deployment and invoice safety checks passed (14 static assertions plus in-memory notification simulation).');
+
+
+const packingSource = fs.readFileSync(new URL('../apps-script/Packing.gs', import.meta.url), 'utf8');
+assert.match(packingSource, /snapshot && snapshot\.requestKey/);
+assert.match(packingSource, /findUniqueOrderByRequestKey_/);
+assert.match(packingSource, /Staff must assign the Order ID in the Orders sheet before selecting a packing option/);
+
+
+// Execute the real notification processor against in-memory sheet doubles only.
+const processorStart = source.indexOf('const STAFF_NOTIFICATION_BATCH_LIMIT = 10;');
+const processorEnd = source.indexOf('function checkNotificationSetup()', processorStart);
+assert.ok(processorStart >= 0 && processorEnd > processorStart);
+const processorSource = source.slice(processorStart, processorEnd) +
+  '\nthis.processStaffNotifications = processStaffNotifications;';
+
+function makeSheet(headers, dataRows) {
+  const values = [headers, ...dataRows];
+  return {
+    getLastRow: () => values.length,
+    getLastColumn: () => headers.length,
+    getRange(row, column, rowCount = 1, columnCount = 1) {
+      return {
+        getDisplayValues() {
+          return Array.from({ length: rowCount }, (_, rowOffset) =>
+            Array.from({ length: columnCount }, (_, columnOffset) => {
+              const value = values[row - 1 + rowOffset]?.[column - 1 + columnOffset];
+              return value === null || value === undefined ? '' : String(value);
+            })
+          );
+        },
+        setValue(value) {
+          if (!values[row - 1]) values[row - 1] = [];
+          values[row - 1][column - 1] = value;
+        },
+      };
+    },
+    values,
+  };
+}
+
+const orderHeaders = [
+  'Order ID', 'Customer ID', 'Customer Name', 'Telegram/User ID',
+  'Products', 'Quantity', 'Subtotal', 'Delivery Fee', 'Total',
+  'Address', 'Order Status', 'Order Line Snapshot JSON',
+  'Notification Sent', 'Notified At',
+];
+const orderRows = Array.from({ length: 12 }, (_, index) => [
+  '', '', 'Customer ' + (index + 1), '', 'SKU-1', '1',
+  '100', '0', '100', 'Address', 'Pending',
+  JSON.stringify({ version: 2, requestKey: 'sm-' + String(index + 1).padStart(8, '0'), deliveryMode: 'JP_DOMESTIC_SIZE' }),
+  '', '',
+]);
+const paymentHeaders = [
+  'Payment ID', 'Order ID', 'Amount', 'Currency', 'Payment Method',
+  'Proof Reference', 'Payment Status', 'Notification Sent', 'Notified At',
+];
+const ordersSheet = makeSheet(orderHeaders, orderRows);
+const paymentsSheet = makeSheet(paymentHeaders, []);
+const spreadsheet = {
+  getSheetByName(name) {
+    return name === 'Orders' ? ordersSheet : name === 'Payments' ? paymentsSheet : null;
+  },
+};
+
+let telegramCalls = 0;
+const sandbox = {
+  SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet },
+  LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
+  Utilities: { newBlob: value => ({ getBytes: () => Array.from(String(value)).map(ch => ch.charCodeAt(0)) }) },
+  Logger: { log: () => {} },
+  buildPackingKeyboard_: () => null,
+  sendStaffTelegram_: () => {
+    telegramCalls++;
+    if (telegramCalls === 1) throw new Error('simulated timeout');
+    return { message_id: telegramCalls };
+  },
+};
+vm.runInNewContext(processorSource, sandbox);
+const firstBatch = sandbox.processStaffNotifications();
+assert.equal(firstBatch.attempted, 10);
+assert.equal(firstBatch.sent, 9);
+assert.equal(firstBatch.unknown, 1);
+assert.equal(firstBatch.batchLimit, 10);
+assert.equal(ordersSheet.values[1][0], '', 'Order ID must remain blank for staff assignment');
+assert.equal(ordersSheet.values[1][12], 'UNKNOWN');
+assert.equal(ordersSheet.values[2][12], 'YES');
+assert.equal(ordersSheet.values[11][12], '');
+assert.equal(ordersSheet.values[12][12], '');
+
+const secondBatch = sandbox.processStaffNotifications();
+assert.equal(secondBatch.attempted, 2);
+assert.equal(secondBatch.sent, 2);
+assert.equal(secondBatch.unknown, 0);
+assert.equal(telegramCalls, 12, 'UNKNOWN row must not be retried and one failure must not stop later rows');
+assert.equal(ordersSheet.values[1][0], '', 'Processor must not generate an Order ID');
+assert.equal(ordersSheet.values[11][12], 'YES');
+assert.equal(ordersSheet.values[12][12], 'YES');
