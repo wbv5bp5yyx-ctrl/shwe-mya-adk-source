@@ -127,9 +127,34 @@ const packingTestSource =
   packingSource.slice(packingBuildStart, packingBuildEnd) +
   packingSource.slice(requestFinderStart, requestFinderEnd) +
   '\nthis.buildPackingKeyboard_ = buildPackingKeyboard_; this.findUniqueOrderByRequestKey_ = findUniqueOrderByRequestKey_;';
+const packingFeeStart = packingSource.indexOf('function getDomesticPackingFee_');
+const packingFeeEnd = packingSource.indexOf('\\nfunction ', packingFeeStart + 10);
+assert.ok(packingFeeStart >= 0 && packingFeeEnd > packingFeeStart);
+const packingFeeSource = packingSource.slice(packingFeeStart, packingFeeEnd) +
+  '\\nthis.getDomesticPackingFee_ = getDomesticPackingFee_;';
 const packingSandbox = {
   Utilities: { newBlob: value => ({ getBytes: () => Array.from(String(value)).map(ch => ch.charCodeAt(0)) }) },
 };
+vm.runInNewContext(packingFeeSource, packingSandbox);
+const domesticHeaders = ['発送元','都道府県','地域','60サイズ(税込)','80サイズ(税込)','100サイズ(税込)','120サイズ(税込)','140サイズ(税込)','160サイズ(税込)','170サイズ(税込)','Currency','レターパックライト（3cm以下・4kg以下）','レターパックプラス（3cm超・4kg以下）'];
+function makeRateSheet(rateRows) {
+  return { getLastRow: () => rateRows.length + 1, getRange: (row, col, count, width) => ({ getDisplayValues: () => row === 1 ? [domesticHeaders] : rateRows }) };
+}
+const tokyoRate = ['埼玉県','東京都','関東','658','900','1100','1300','1500','1700','1900','¥','430','600'];
+assert.deepEqual(
+  JSON.parse(JSON.stringify(packingSandbox.getDomesticPackingFee_(makeRateSheet([tokyoRate]), '埼玉県', '東京都', {feeIndex:3}, '¥'))),
+  { fee:658, currency:'¥' },
+  'Domestic lookup must match H+I and ignore J=関東',
+);
+assert.throws(
+  () => packingSandbox.getDomesticPackingFee_(makeRateSheet([tokyoRate, ['埼玉県','東京都','別地域','658','900','1100','1300','1500','1700','1900','¥','430','600']]), '埼玉県', '東京都', {feeIndex:3}, '¥'),
+  /Duplicate domestic rate rows/,
+  'Duplicate H+I rows must fail safely',
+);
+assert.throws(
+  () => packingSandbox.getDomesticPackingFee_(makeRateSheet([tokyoRate]), '埼玉県', '東京都', {feeIndex:3}, 'Ks'),
+  /currency does not match/,
+);
 vm.runInNewContext(packingTestSource, packingSandbox);
 const pendingDomesticSnapshot = JSON.stringify({
   version: 2,
