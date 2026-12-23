@@ -11,4 +11,5 @@ export interface ProductCatalogReader {
   findByProductNameContains(query: string): Promise<SheetRead<ProductRow>>
   findByCategoryContains(query: string): Promise<SheetRead<ProductRow>>
   findByExactSku(sku: string): Promise<SheetRead<ProductRow>>
+  findByRowNumber(rowNumber: number): Promise<SheetRead<ProductRow>>
 }

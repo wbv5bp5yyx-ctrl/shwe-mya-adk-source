@@ -19,8 +19,8 @@ function optionalNumber(value: unknown): number | null {
  * F retail, G wholesale (staff only), H promotion, I stock,
  * J image URL, K weight kg, L currency, M expiry date.
  */
-export function mapProductRow(values: unknown[]): ProductRow | null {
-  if (values.length < 13) return null
+export function mapProductRow(values: unknown[], rowNumber?: number): ProductRow | null {
+  if (values.length < 12) return null
 
   const sku = cellText(values[0])
   const name = cellText(values[1])
@@ -40,5 +40,6 @@ export function mapProductRow(values: unknown[]): ProductRow | null {
     weightKg: optionalNumber(values[10]),
     currency: cellText(values[11]),
     expiryDate: cellText(values[12]),
+    rowNumber,
   }
 }
