@@ -25,7 +25,7 @@ export default new Autonomous.Tool({
     }).products
 
     const exactSku = (sku || query || '').trim()
-    const isSku = /^SM-\d{3}$/i.test(exactSku)
+    const isSku = Boolean(sku && sku.trim()) || /^SM-\d{3}$/i.test(exactSku)
     let rows
     let source = 'name'
 
