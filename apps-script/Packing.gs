@@ -53,7 +53,10 @@ function buildPackingKeyboard_(orderIdValue, snapshotValue) {
   const orderId = String(orderIdValue || '').trim();
   let snapshot;
   try { snapshot = JSON.parse(String(snapshotValue || '')); } catch (_) { return null; }
-  if (!/^SM-[A-Za-z0-9_-]{1,80}$/.test(orderId) ||
+  const requestKey = String(snapshot && snapshot.requestKey || '').trim();
+  const reference = orderId || requestKey;
+  if ((!orderId && !/^sm-[a-f0-9]{8}$/.test(requestKey)) ||
+      (orderId && !/^SM-[A-Za-z0-9_-]{1,80}$/.test(orderId)) ||
       !snapshot || snapshot.version !== 2 ||
       snapshot.deliveryMode !== 'JP_DOMESTIC_SIZE' ||
       snapshot.packingType) return null;
@@ -62,7 +65,7 @@ function buildPackingKeyboard_(orderIdValue, snapshotValue) {
   for (let i = 0; i < JP_PACKING_OPTIONS_.length; i += 2) {
     const row = [];
     JP_PACKING_OPTIONS_.slice(i, i + 2).forEach(function (option) {
-      const callbackData = 'pack:' + orderId + ':' + option.code;
+      const callbackData = 'pack:' + reference + ':' + option.code;
       if (Utilities.newBlob(callbackData).getBytes().length > 64) {
         throw new Error('Packing callback data exceeds Telegram limit.');
       }
@@ -72,7 +75,6 @@ function buildPackingKeyboard_(orderIdValue, snapshotValue) {
   }
   return rows;
 }
-
 function packingOptionByCode_(code) {
   return JP_PACKING_OPTIONS_.find(function (option) { return option.code === code; }) || null;
 }
@@ -90,6 +92,26 @@ function findUniqueOrderById_(sheet, orderId, orderCol) {
     throw new Error('Order ID must match exactly one Orders row. Found: ' + matches.length);
   }
   return matches[0].getRow();
+}
+
+function findUniqueOrderByRequestKey_(sheet, requestKey, orderCol) {
+  const snapshotColumn = orderCol['Order Line Snapshot JSON'];
+  if (snapshotColumn === undefined) throw new Error('Orders snapshot column is missing.');
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error('Orders sheet has no data rows.');
+  const snapshots = sheet.getRange(2, snapshotColumn + 1, lastRow - 1, 1).getDisplayValues();
+  const matches = [];
+  snapshots.forEach(function (row, index) {
+    let snapshot;
+    try { snapshot = JSON.parse(String(row[0] || '')); } catch (_) { return; }
+    if (String(snapshot && snapshot.requestKey || '').trim() === requestKey) {
+      matches.push(index + 2);
+    }
+  });
+  if (matches.length !== 1) {
+    throw new Error('Order request key must match exactly one Orders row. Found: ' + matches.length);
+  }
+  return matches[0];
 }
 
 function getDomesticPackingFee_(sheet, origin, destinationPrefecture, destinationCity, option, expectedCurrency) {
@@ -130,7 +152,7 @@ function getDomesticPackingFee_(sheet, origin, destinationPrefecture, destinatio
   return {fee:fee, currency:currency};
 }
 
-function handlePackingSelectionLocked_(callback, orderId, option) {
+function handlePackingSelectionLocked_(callback, orderReference, option) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const orders = ss && ss.getSheetByName('Orders');
   const rates = ss && ss.getSheetByName('Delivery Rate');
@@ -143,10 +165,15 @@ function handlePackingSelectionLocked_(callback, orderId, option) {
   ['Order ID','Subtotal','Delivery Fee','Total','Order Status','Order Line Snapshot JSON']
     .forEach(function (name) { if (col[name] === undefined) throw new Error('Orders missing header: ' + name); });
 
-  const rowNumber = findUniqueOrderById_(orders, orderId, col);
+  const isRequestKey = /^sm-[a-f0-9]{8}$/.test(orderReference);
+  const rowNumber = isRequestKey
+    ? findUniqueOrderByRequestKey_(orders, orderReference, col)
+    : findUniqueOrderById_(orders, orderReference, col);
   const rowRange = orders.getRange(rowNumber, 1, 1, orders.getLastColumn());
   const row = rowRange.getDisplayValues()[0];
-  if (String(row[col['Order ID']] || '').trim() !== orderId) throw new Error('Order ID changed during packing selection.');
+  const orderId = String(row[col['Order ID']] || '').trim();
+  if (!orderId) throw new Error('Staff must assign the Order ID in the Orders sheet before selecting a packing option.');
+  if (!isRequestKey && orderId !== orderReference) throw new Error('Order ID changed during packing selection.');
   if (String(row[col['Order Status']] || '').trim().toUpperCase() !== 'PENDING') {
     throw new Error('Only a Pending order can receive a packing selection.');
   }
