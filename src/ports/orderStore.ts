@@ -18,8 +18,9 @@ export interface NewOrderRecord {
 }
 
 /**
- * Orders adapter contract. It must append one A:T row without generating an Order ID in the bot:
- * A Order ID blank; Apps Script generates it before the staff Telegram notification; B Customer ID blank; C customer name;
+ * Orders adapter contract. It must append one A:T row with a system-generated
+ * Order ID (SM-XXXXXXXX, collision-checked against column A):
+ * A Order ID; B Customer ID blank; C customer name;
  * D Telegram/User ID blank; E products; F quantities; G subtotal; H delivery fee;
  * I total; J address; K Pending; L created time; M/N notification fields;
  * O phone; P/Q preferred delivery date/time; R Messenger PSID; S Last Customer At;
@@ -27,7 +28,7 @@ export interface NewOrderRecord {
  */
 export interface OrderStore {
   appendPendingOrder(order: NewOrderRecord, idempotencyKey: string): Promise<
-    | { ok: true; rowNumber: number }
+    | { ok: true; rowNumber: number; orderId: string }
     | { ok: false; reason: 'duplicate' | 'unavailable' | 'invalid_response' }
   >
 }

@@ -2,11 +2,11 @@ import { parseOrderSnapshot } from '../domain/order-snapshot'
 import type { NewOrderRecord, OrderStore } from '../ports/orderStore'
 
 export type PendingOrderResult =
-  | { status: 'created'; rowNumber: number }
+  | { status: 'created'; rowNumber: number; orderId: string }
   | { status: 'duplicate' }
   | { status: 'staff_check'; reason: string }
 
-/** Writes only Pending orders. Order IDs remain blank until assigned by staff. */
+/** Writes only Pending orders with a system-generated Order ID. */
 export async function appendPendingOrder(
   store: OrderStore,
   order: NewOrderRecord,
@@ -41,7 +41,10 @@ export async function appendPendingOrder(
     if (!Number.isSafeInteger(result.rowNumber) || result.rowNumber < 2) {
       return { status: 'staff_check', reason: 'order_write_row_unverified' }
     }
-    return { status: 'created', rowNumber: result.rowNumber }
+    if (!/^SM-[A-Z2-9]{8}$/.test(result.orderId)) {
+      return { status: 'staff_check', reason: 'order_id_unverified' }
+    }
+    return { status: 'created', rowNumber: result.rowNumber, orderId: result.orderId }
   } catch {
     return { status: 'staff_check', reason: 'order_write_unavailable' }
   }

@@ -172,10 +172,10 @@ function handlePackingSelectionLocked_(callback, orderReference, option) {
   const rowRange = orders.getRange(rowNumber, 1, 1, orders.getLastColumn());
   const row = rowRange.getDisplayValues()[0];
   const orderId = String(row[col['Order ID']] || '').trim();
-  if (!orderId) throw new Error('Staff must assign the Order ID in the Orders sheet before selecting a packing option.');
+  if (!orderId) throw new Error('Order ID is missing; this order needs manual review before packing.');
   if (!isRequestKey && orderId !== orderReference) throw new Error('Order ID changed during packing selection.');
   if (isRequestKey && findUniqueOrderById_(orders, orderId, col) !== rowNumber) {
-    throw new Error('The staff-assigned Order ID does not uniquely identify this order row.');
+    throw new Error('The Order ID does not uniquely identify this order row.');
   }
   if (String(row[col['Order Status']] || '').trim().toUpperCase() !== 'PENDING') {
     throw new Error('Only a Pending order can receive a packing selection.');

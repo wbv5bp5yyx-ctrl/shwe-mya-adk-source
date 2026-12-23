@@ -5,7 +5,7 @@ import { parseOrderSnapshot } from '../domain/order-snapshot'
 export function createOrderStatusTool(messengerPsid: string) {
   return new Autonomous.Tool({
   name: 'lookupExistingOrderStatus',
-  description: 'Read an existing order by exact staff-assigned Order ID from Orders column A and verify the registered phone. Read payment status separately from Payments column B. Never write, change status, generate invoices, or invent packing/tracking fields.',
+  description: 'Read an existing order by exact system-generated Order ID from Orders column A and verify the registered phone. Read payment status separately from Payments column B. Never write, change status, generate invoices, or invent packing/tracking fields.',
   input: z.object({
     orderId: z.string().min(1),
     registeredPhone: z.string().min(1),

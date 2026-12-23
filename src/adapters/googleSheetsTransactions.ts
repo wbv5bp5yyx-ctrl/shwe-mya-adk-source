@@ -54,10 +54,20 @@ function requestKeyFromSnapshot(json: string): string | null {
   }
 }
 
-function snapshotWithRequestKey(json: string, requestKey: string): string | null {
+function snapshotWithRequestKey(json: string, requestKey: string, orderId: string): string | null {
   const snapshot = parseOrderSnapshot(json)
   if (!snapshot) return null
-  return JSON.stringify({ ...snapshot, requestKey })
+  return JSON.stringify({ ...snapshot, requestKey, orderId })
+}
+
+const ORDER_ID_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+export function generateOrderId(random: () => number = Math.random): string {
+  let suffix = ''
+  for (let i = 0; i < 8; i++) {
+    suffix += ORDER_ID_ALPHABET[Math.floor(random() * ORDER_ID_ALPHABET.length)]
+  }
+  return `SM-${suffix}`
 }
 
 function appendedRowNumber(raw: unknown): number | null {
@@ -77,7 +87,8 @@ function appendedRowNumber(raw: unknown): number | null {
 /**
  * Orders A:T writer. It checks the Messenger PSID's existing rows for the
  * requestKey stored inside T before one append attempt. It never retries an
- * uncertain append. Order ID, Customer ID and Telegram/User ID stay blank.
+ * uncertain append. The system auto-generates a unique Order ID
+ * (SM-XXXXXXXX) at append time; Customer ID and Telegram/User ID stay blank.
  */
 export class GoogleSheetsOrderStore implements OrderStore {
   constructor(
@@ -88,14 +99,12 @@ export class GoogleSheetsOrderStore implements OrderStore {
   async appendPendingOrder(
     order: NewOrderRecord,
     idempotencyKey: string,
-  ): Promise<{ ok: true; rowNumber: number } | { ok: false; reason: 'duplicate' | 'unavailable' | 'invalid_response' }> {
+  ): Promise<{ ok: true; rowNumber: number; orderId: string } | { ok: false; reason: 'duplicate' | 'unavailable' | 'invalid_response' }> {
     const key = idempotencyKey.trim()
     if (!key || !this.config.spreadsheetId.trim()) {
       return { ok: false, reason: 'invalid_response' }
     }
 
-    const snapshotJson = snapshotWithRequestKey(order.orderLineSnapshotJson, key)
-    if (!snapshotJson) return { ok: false, reason: 'invalid_response' }
 
     let matches: GoogleSheetsRowMatch[]
     try {
@@ -119,8 +128,31 @@ export class GoogleSheetsOrderStore implements OrderStore {
       }
     }
 
+    // Auto-generate a unique Order ID, collision-checked against column A.
+    let orderId = ''
+    for (let attempt = 0; attempt < 10 && !orderId; attempt++) {
+      const candidate = generateOrderId()
+      let existing: GoogleSheetsRowMatch[]
+      try {
+        existing = await this.client.findRows({
+          spreadsheetId: this.config.spreadsheetId,
+          sheetName: this.config.ordersSheetName ?? 'Orders',
+          column: 'A',
+          value: candidate,
+        })
+      } catch {
+        return { ok: false, reason: 'unavailable' }
+      }
+      if (!Array.isArray(existing)) return { ok: false, reason: 'invalid_response' }
+      if (existing.length === 0) orderId = candidate
+    }
+    if (!orderId) return { ok: false, reason: 'invalid_response' }
+
+    const snapshotJson = snapshotWithRequestKey(order.orderLineSnapshotJson, key, orderId)
+    if (!snapshotJson) return { ok: false, reason: 'invalid_response' }
+
     const row = [
-      '', // A Order ID: staff assigns after review
+      orderId, // A Order ID: system-generated at confirmation
       '', // B Customer ID
       order.customerName, // C Customer Name
       '', // D Telegram/User ID
@@ -152,7 +184,7 @@ export class GoogleSheetsOrderStore implements OrderStore {
       })
       const rowNumber = appendedRowNumber(result)
       return rowNumber
-        ? { ok: true, rowNumber }
+        ? { ok: true, rowNumber, orderId }
         : { ok: false, reason: 'invalid_response' }
     } catch {
       // A timeout may occur after the append committed. Never retry here.
@@ -161,7 +193,7 @@ export class GoogleSheetsOrderStore implements OrderStore {
   }
 }
 
-/** Read-only Orders A:T snapshot lookup by staff-assigned Order ID in column A. */
+/** Read-only Orders A:T snapshot lookup by system-generated Order ID in column A. */
 export class GoogleSheetsOrderSnapshotReader implements OrderSnapshotReader {
   constructor(
     private readonly client: GoogleSheetsTransactionClient,

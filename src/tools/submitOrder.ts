@@ -21,7 +21,7 @@ function stableRequestKey(input: Record<string, unknown>): string {
 export function createSubmitOrderTool(context: { conversationId: string; confirmationMessageId: string; messengerPsid: string }) {
   return new Autonomous.Tool({
   name: 'submitConfirmedOrder',
-  description: 'Append exactly one customer-confirmed order to the approved Orders A:T sheet. Re-read exact SKUs and delivery data, build an immutable snapshot, and use idempotency. Call only after the customer confirms the complete order summary. Never claim an Order ID or staff notification was sent; Apps Script handles those asynchronously.',
+  description: 'Append exactly one customer-confirmed order to the approved Orders A:T sheet. Re-read exact SKUs and delivery data, build an immutable snapshot, and use idempotency. Call only after the customer confirms the complete order summary. An Order ID (SM-XXXXXXXX) is auto-generated at append; report it to the customer only when orderWriteConfirmed is true. Staff notification is handled asynchronously by Apps Script.',
   input: z.object({
     customerName: z.string().min(1),
     phone: z.string().min(1),
@@ -42,6 +42,7 @@ export function createSubmitOrderTool(context: { conversationId: string; confirm
     status: z.enum(['submitted_pending_staff_review', 'duplicate', 'staff_check', 'redirect']),
     orderWriteConfirmed: z.boolean(),
     deliveryMode: z.enum(['JP_DOMESTIC_SIZE', 'JP_MYANMAR_PER_KG']).optional(),
+    orderId: z.string().regex(/^SM-[A-Z2-9]{8}$/).optional(),
     reason: z.string().optional(),
   }),
   handler: async (input) => {
@@ -218,7 +219,7 @@ export function createSubmitOrderTool(context: { conversationId: string; confirm
     if (result.status !== 'created') {
       return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: result.reason }
     }
-    return { status: 'submitted_pending_staff_review' as const, orderWriteConfirmed: true, deliveryMode: input.deliveryMode }
+    return { status: 'submitted_pending_staff_review' as const, orderWriteConfirmed: true, deliveryMode: input.deliveryMode, orderId: result.orderId }
   },
   })
 }
