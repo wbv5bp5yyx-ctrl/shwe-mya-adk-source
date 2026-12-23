@@ -81,9 +81,10 @@ Google Sheets, Messenger and Telegram integration dependencies/configuration are
 ## Validation status
 
 - Adapter regression tests cover 40-row scans, candidate-only reads, exact row rereads, expiry normalization, sale-item image availability, domestic snapshot v2, blank-PSID duplicate lookup, exact delivery-rate lookup and ADK playbook routing without legacy tools.
-- The tests and TypeScript typecheck have **not** been run.
-- `.github/workflows/validate-adk-source.yml` runs on migration-branch pushes or manual dispatch. It is intended to generate/commit the lockfile, verify CLI/Runtime pins, run adapter tests and typecheck, then run `adk check`, `adk build` and `adk export --no-config`.
-- GitHub Actions created validation runs but each failed before any job step appeared; the connector returned no runner logs. The npm cache-before-lockfile issue was removed, but the workflow still has not executed its steps. No lockfile, ADK archive, clean Account B import or end-to-end validation exists yet.
+- The tests and TypeScript typecheck have **not** been run in this environment.
+- GitHub Actions is currently manual-only because the account's Actions usage limit is exhausted; the push trigger was removed to prevent repeated failed runs.
+- `scripts/export-adk.mjs` and `npm run export:backup` now provide a local, one-command pipeline: generate a lockfile, install the exact pinned dependencies, verify versions, run adapter tests and typecheck, run `adk check` and `adk build`, then export a credential-free `.adk` archive.
+- The export script's JavaScript syntax was checked locally, but its dependency installation and ADK commands have not run because this execution environment cannot resolve npm/GitHub network hosts. No lockfile or `.adk` archive exists yet. A clean Account B import and end-to-end validation remain pending.
 - No Production Bot publish, Production Sheet write, Apps Script deploy, Cloudflare deploy, Messenger/Telegram send, payment test or live order test was performed.
 
 See [`docs/ADK2-RECONSTRUCTION-STATUS.md`](docs/ADK2-RECONSTRUCTION-STATUS.md) for detailed blockers and next validation steps.
