@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "status": "template_only",
+  "sourceOfTruth": {
+    "repository": "wbv5bp5yyx-ctrl/shwe-mya-adk-source",
+    "branch": "adk2-full-workflow-reconstruction-2026-12-23",
+    "preparationBranch": "multi-account-backup-foundation-2026-12-23"
+  },
+  "accounts": {
+    "A": {
+      "role": "main",
+      "accountLabel": null,
+      "workspaceId": "wkspace_01M9HX811KXWR2JNK35W4J7X5J",
+      "botId": "fc682b75-20ba-4e5d-990e-162e79243dee",
+      "messengerState": "unknown_needs_read_only_verification",
+      "sourceCommit": null
+    },
+    "B": {
+      "role": "standby",
+      "accountLabel": null,
+      "workspaceId": null,
+      "botId": null,
+      "messengerState": "must_remain_disconnected",
+      "sourceCommit": null
+    },
+    "C": {
+      "role": "standby",
+      "accountLabel": null,
+      "workspaceId": null,
+      "botId": null,
+      "messengerState": "must_remain_disconnected",
+      "sourceCommit": null
+    },
+    "D": {
+      "role": "standby",
+      "accountLabel": null,
+      "workspaceId": null,
+      "botId": null,
+      "messengerState": "must_remain_disconnected",
+      "sourceCommit": null
+    }
+  },
+  "sharedProductionServices": {
+    "googleSheet": "configured_out_of_band_do_not_duplicate",
+    "appsScriptWebApp": "configured_out_of_band_secret_not_in_repo",
+    "cloudflareWorker": "shwe-mya-invoice",
+    "telegramNotifications": "shared_existing_flow_require_duplicate_trigger_review"
+  },
+  "safety": {
+    "neverCommitSecrets": true,
+    "neverDeployWithoutExplicitApproval": true,
+    "neverConnectTwoMessengerBotsAtOnce": true,
+    "standbyBotsMustNotSendCustomerMessages": true
+  }
+}
