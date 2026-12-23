@@ -1011,7 +1011,7 @@ function findActivePaymentProofOrder_(ss, psid) {
     let verifiedBaseFee;
     try {
       verifiedBaseFee = getDomesticPackingFee_(
-        rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination, snapshot.destinationCity,
+        rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination,
         option, snapshot.currency
       ).fee;
     } catch (_) {
@@ -1823,7 +1823,7 @@ function getVerifiedInvoiceData_(payload) {
       let verifiedDomesticFee;
       try {
         verifiedDomesticFee = getDomesticPackingFee_(
-          rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination, snapshot.destinationCity,
+          rates, snapshot.deliveryRoute.origin, snapshot.deliveryRoute.destination,
           packingOption, snapshot.currency
         ).fee;
       } catch (_) {
