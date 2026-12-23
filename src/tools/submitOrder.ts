@@ -2,10 +2,9 @@ import { Autonomous, configuration, z } from '@botpress/runtime'
 import { createBotpressGoogleSheetsReaders } from '../adapters/botpressGoogleSheets'
 import { createBotpressGoogleSheetsTransactions, readProductionOrdersHeaders } from '../adapters/botpressGoogleSheetsTransactions'
 import { toCustomerProductCard } from '../domain/customer-product'
-import { createDomesticOrderSnapshot, createOrderSnapshot, type OrderSnapshotLine } from '../domain/order-snapshot'
+import { createDomesticOrderSnapshot, type OrderSnapshotLine } from '../domain/order-snapshot'
 import { currentYangonDate, normalizeExpiryDate } from '../domain/catalog'
 import { appendPendingOrder } from '../services/pendingOrder'
-import { quoteBasketWithDelivery } from '../services/deliveryQuote'
 
 
 function stableRequestKey(input: Record<string, unknown>): string {
@@ -28,9 +27,7 @@ export function createSubmitOrderTool(context: { conversationId: string; confirm
     address: z.string().min(1),
     preferredDeliveryDate: z.string().min(1),
     preferredDeliveryTime: z.string().min(1),
-    deliveryMode: z.enum(['JP_DOMESTIC_SIZE', 'JP_MYANMAR_PER_KG']),
-    origin: z.string().optional().describe('Required only for Japan-to-Myanmar per-kg mode; use the exact Delivery Rate route origin.'),
-    destination: z.string().optional().describe('Required only for Japan-to-Myanmar per-kg mode; use the exact Delivery Rate destination, often a Myanmar city.'),
+    deliveryMode: z.enum(['JP_DOMESTIC_SIZE']).describe('Japan domestic delivery only; this bot does not handle international delivery.'),
     destinationPrefecture: z.string().optional(),
     destinationCity: z.string().optional(),
     lines: z.array(z.object({
@@ -41,7 +38,7 @@ export function createSubmitOrderTool(context: { conversationId: string; confirm
   output: z.object({
     status: z.enum(['submitted_pending_staff_review', 'duplicate', 'staff_check', 'redirect']),
     orderWriteConfirmed: z.boolean(),
-    deliveryMode: z.enum(['JP_DOMESTIC_SIZE', 'JP_MYANMAR_PER_KG']).optional(),
+    deliveryMode: z.enum(['JP_DOMESTIC_SIZE']).optional(),
     orderId: z.string().regex(/^SM-[A-Z2-9]{8}$/).optional(),
     reason: z.string().optional(),
   }),
@@ -103,9 +100,7 @@ export function createSubmitOrderTool(context: { conversationId: string; confirm
     let goodsSubtotal: number
     let deliveryFee: number
     let total: number
-    const isDomesticJapan = input.deliveryMode === 'JP_DOMESTIC_SIZE'
-
-    if (isDomesticJapan) {
+    {
       if (!input.destinationPrefecture?.trim() || !input.destinationCity?.trim()) {
         return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'domestic_prefecture_or_city_missing' }
       }
@@ -120,46 +115,6 @@ export function createSubmitOrderTool(context: { conversationId: string; confirm
       goodsSubtotal = snapshot.snapshot.goodsSubtotal
       deliveryFee = 0
       total = goodsSubtotal
-    } else {
-      if (!input.origin?.trim() || !input.destination?.trim()) {
-        return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'per_kg_route_missing' }
-      }
-      if (input.deliveryMode === 'JP_MYANMAR_PER_KG' && /(myanmar|မြန်မာ)/i.test(input.origin)) {
-        return { status: 'redirect' as const, orderWriteConfirmed: false, reason: 'S_AND_M_STORE' }
-      }
-      if (input.deliveryMode !== 'JP_MYANMAR_PER_KG' || !/(japan|ဂျပန်|日本)/i.test(input.origin)) {
-        return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: 'unsupported_delivery_mode' }
-      }
-      const quote = await quoteBasketWithDelivery({
-        reader: readers.deliveryRates,
-        origin: input.origin,
-        destination: input.destination,
-        lines: lines.map(line => ({
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
-          currency: line.currency,
-          sale: line.sale,
-          unitWeightKg: line.unitWeightKg,
-        })),
-      })
-      if (quote.status === 'redirect') {
-        return { status: 'redirect' as const, orderWriteConfirmed: false, reason: 'S_AND_M_STORE' }
-      }
-      if (quote.status !== 'quoted') {
-        return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: quote.reason }
-      }
-      const snapshot = createOrderSnapshot({
-        capturedAt,
-        lines,
-        deliveryRoute: { origin: input.origin, destination: input.destination, routeCode: quote.route.routeCode },
-        deliveryRatePerKg: quote.route.ratePerKg,
-        deliveryFee: quote.basket.deliveryFee,
-      })
-      if (!snapshot.ok) return { status: 'staff_check' as const, orderWriteConfirmed: false, reason: snapshot.reason }
-      snapshotJson = snapshot.json
-      goodsSubtotal = snapshot.snapshot.goodsSubtotal
-      deliveryFee = snapshot.snapshot.deliveryFee
-      total = snapshot.snapshot.total
     }
 
     const record = {
