@@ -15,6 +15,20 @@ This branch reconstructs the Production Bot Draft as an ADK 2.0 source project. 
 
 CLI and Runtime are pinned independently. The 3.0 prerelease line is intentionally excluded. `.nvmrc` and `.npmrc` define the Node/npm behavior. A committed lockfile is still pending the first source-only validation workflow run.
 
+## Create the credential-free ADK backup without GitHub Actions
+
+GitHub Actions is currently manual-only because the account's Actions usage limit is exhausted. From a machine with Node.js 22+ and internet access, download/clone this branch, open a terminal in the repository root, and run:
+
+```bash
+npm run export:backup
+```
+
+The script creates a local lockfile, installs the exact pinned dependencies, verifies the CLI/runtime pins, runs adapter tests and TypeScript typecheck, runs `adk check` and `adk build`, then executes `adk export dist/shwe-mya-adk-backup.adk --no-config`. It stops at the first failure and checks that the archive exists and is non-empty.
+
+Output: `dist/shwe-mya-adk-backup.adk`.
+
+This is an export only. It does not run `adk deploy`, publish the Production Bot, write to Production Sheets, send Telegram/Messenger messages, or change Apps Script/Cloudflare. The export excludes integration configuration and credentials; those must be configured securely in Account B after import.
+
 ## Captured Production Bot configuration
 
 - 13 complete Production Draft playbooks, captured at revision `1797960375183`.
