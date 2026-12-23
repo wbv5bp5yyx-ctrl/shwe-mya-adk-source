@@ -1,19 +1,26 @@
 name: Sync Botpress
-on: {push: {branches: [main]}}
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
 jobs:
   deploy:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - {name: A, token: BOTPRESS_PAT_A, bot: fc682b75-20ba-4e5d-990e-162e79243dee, ws: wkspace_01M9HX811KXWR2JNK35W4J7X5J}
-          - {name: B, token: BOTPRESS_PAT_B, bot: d475440b-0032-40d4-a164-66acb8c98fa8, ws: wkspace_01MAJ0SADMSD7JQRE3Y88RNY2T}
+          - {name: A, bot: fc682b75-20ba-4e5d-990e-162e79243dee, ws: wkspace_01M9HX811KXWR2JNK35W4J7X5J}
+          - {name: B, bot: d475440b-0032-40d4-a164-66acb8c98fa8, ws: wkspace_01MAJ0SADMSD7JQRE3Y88RNY2T}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 20}
       - run: npm install --ignore-scripts
-      - run: |
+      - env:
+          PAT_A: ${{ secrets.BOTPRESS_PAT_A }}
+          PAT_B: ${{ secrets.BOTPRESS_PAT_B }}
+        run: |
           printf '{"botId":"%s","workspaceId":"%s","apiUrl":"https://api.botpress.cloud"}' "${{matrix.bot}}" "${{matrix.ws}}" > agent.json
-          ./node_modules/.bin/adk login --token "${{ secrets[matrix.token] }}"
+          if [ "${{matrix.name}}" = "A" ]; then TOKEN="$PAT_A"; else TOKEN="$PAT_B"; fi
+          ./node_modules/.bin/adk login --token "$TOKEN"
           ./node_modules/.bin/adk deploy
