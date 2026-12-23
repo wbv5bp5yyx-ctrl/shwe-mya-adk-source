@@ -61,6 +61,32 @@ export type DeliveryRateLookup =
   | { status: 'redirect'; destination: 'S_AND_M_STORE' }
   | { status: 'staff_packing_required' }
 
+const JAPAN_DOMESTIC_LOCATIONS = new Set([
+  'hokkaido', 'aomori', 'iwate', 'miyagi', 'akita', 'yamagata', 'fukushima',
+  'ibaraki', 'tochigi', 'gunma', 'saitama', 'chiba', 'tokyo', 'kanagawa',
+  'niigata', 'toyama', 'ishikawa', 'fukui', 'yamanashi', 'nagano', 'gifu',
+  'shizuoka', 'aichi', 'mie', 'shiga', 'kyoto', 'osaka', 'hyogo', 'nara',
+  'wakayama', 'tottori', 'shimane', 'okayama', 'hiroshima', 'yamaguchi',
+  'tokushima', 'kagawa', 'ehime', 'kochi', 'fukuoka', 'saga', 'nagasaki',
+  'kumamoto', 'oita', 'miyazaki', 'kagoshima', 'okinawa',
+  '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県',
+  '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県',
+  '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県',
+  '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県',
+  '奈良県', '和歌山県', '鳥取県', '島根県', '岡山県', '広島県', '山口県',
+  '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県',
+  '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県',
+  'yokohama', 'kawasaki', 'sagamihara', 'nagoya', 'shizuoka city',
+  'hamamatsu', 'kyoto city', 'osaka city', 'sakai', 'kobe', 'himeji',
+  'okayama city', 'hiroshima city', 'kitakyushu', 'fukuoka city', 'sapporo',
+  'sendai', 'chiba city', 'saitama city'
+]);
+
+function isJapanDomesticLocation(value: string): boolean {
+  const normalized = value.trim().toLocaleLowerCase();
+  return JAPAN_DOMESTIC_LOCATIONS.has(normalized);
+}
+
 /** Route-only inquiry. Reads one A:F table snapshot and never calculates a fee without verified weight. */
 export function lookupDeliveryRate(input: {
   origin: string
@@ -73,7 +99,8 @@ export function lookupDeliveryRate(input: {
   if (/myanmar|မြန်မာ/i.test(origin) && /japan|ဂျပန်|日本/i.test(destination)) {
     return { status: 'redirect', destination: 'S_AND_M_STORE' }
   }
-  if (/japan|ဂျပန်|日本/i.test(origin) && /japan|ဂျပန်|日本/i.test(destination)) {
+  const originIsJapan = /japan|ဂျပန်|日本/i.test(origin) || isJapanDomesticLocation(origin);
+  if (originIsJapan && isJapanDomesticLocation(destination)) {
     return { status: 'staff_packing_required' }
   }
   const matches = input.routeRows.filter(route =>
