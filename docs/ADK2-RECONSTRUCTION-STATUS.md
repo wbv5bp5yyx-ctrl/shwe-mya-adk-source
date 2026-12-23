@@ -96,3 +96,12 @@ This branch is source-only. No Production Bot publish, Production Sheet write, A
 - GitHub Actions runs observed: 51136447958, 51136454987, 51137144864, 51137155425, 51137282139, 51137365193, 51137403824. Each ended in failure with an empty job-step list and no downloadable job logs. The workflow's npm cache setting was removed because the repository has no lockfile yet; no successful run is available to verify the repair.
 - Current workspace connector exposes only the original Botpress workspace. No separate Account B workspace is connected, so importing/creating a Backup Bot there is currently blocked.
 - The current Production LLM/defaultModels choice remains unavailable from read-only metadata. Payment-proof delivery still depends on the Meta Worker webhook and Apps Script notification trigger, neither of which can be verified or reconfigured through the available access.
+
+## GitHub Actions quota workaround — 2026-12-23
+
+- User clarified that GitHub Actions usage is exhausted on the account; CI is not a usable execution environment.
+- Removed the push trigger from `.github/workflows/validate-adk-source.yml`; it is manual-only to prevent repeated automatic runner failures. Other existing validation workflows were already manual-only.
+- Added `scripts/export-adk.mjs` and `npm run export:backup`. On a Node.js 22+ machine with npm network access, this generates a local lockfile, installs pinned dependencies, verifies CLI/runtime versions, runs adapter tests and TypeScript typecheck, runs `adk check`, `adk build`, then `adk export dist/shwe-mya-adk-backup.adk --no-config`. It deletes any stale output first and verifies the resulting archive is non-empty.
+- Changed the npm export destination to `dist/shwe-mya-adk-backup.adk`; `dist/` is already gitignored.
+- The new script passed `node --check` in the current container. Full execution is blocked here because DNS resolution to npm/GitHub is unavailable. No `package-lock.json` or `.adk` file has been generated; no claim of validated export is made.
+- This route is source-only and does not invoke `adk deploy`, publish the Production Bot, change Apps Script/Cloudflare, write Production Sheets, or send Telegram/Messenger messages.
