@@ -21,6 +21,7 @@
     "src/domain/order-snapshot.ts",
     "src/domain/payment-lifecycle.ts",
     "src/domain/product-row.ts",
+    "src/domain/customer-product.ts",
     "src/domain/product-search.ts",
     "src/ports/deliveryRates.ts",
     "src/ports/handover.ts",
@@ -28,6 +29,8 @@
     "src/ports/orderStore.ts",
     "src/ports/paymentStore.ts",
     "src/ports/productCatalog.ts",
+    "src/services/productSearch.ts",
+    "src/services/productInquiry.ts",
     "src/services/deliveryQuote.ts",
     "src/services/pendingOrder.ts",
     "src/services/verifiedInvoice.ts"
