@@ -113,4 +113,50 @@ assert.equal(ordersSheet.values[1][0], '', 'Processor must not generate an Order
 assert.equal(ordersSheet.values[11][12], 'YES');
 assert.equal(ordersSheet.values[12][12], 'YES');
 
-console.log('Apps Script deployment and invoice safety checks passed (17 static assertions plus in-memory notification simulation).');
+
+// Execute the actual request-key packing helpers with an in-memory Orders sheet.
+const packingOptionsStart = packingSource.indexOf('const JP_PACKING_OPTIONS_ =');
+const packingBuildStart = packingSource.indexOf('function buildPackingKeyboard_');
+const packingBuildEnd = packingSource.indexOf('\nfunction ', packingBuildStart + 10);
+const requestFinderStart = packingSource.indexOf('function findUniqueOrderByRequestKey_');
+const requestFinderEnd = packingSource.indexOf('\nfunction ', requestFinderStart + 10);
+assert.ok(packingOptionsStart >= 0 && packingBuildStart > packingOptionsStart && packingBuildEnd > packingBuildStart);
+assert.ok(requestFinderStart >= 0 && requestFinderEnd > requestFinderStart);
+const packingTestSource =
+  packingSource.slice(packingOptionsStart, packingBuildStart) +
+  packingSource.slice(packingBuildStart, packingBuildEnd) +
+  packingSource.slice(requestFinderStart, requestFinderEnd) +
+  '\nthis.buildPackingKeyboard_ = buildPackingKeyboard_; this.findUniqueOrderByRequestKey_ = findUniqueOrderByRequestKey_;';
+const packingSandbox = {
+  Utilities: { newBlob: value => ({ getBytes: () => Array.from(String(value)).map(ch => ch.charCodeAt(0)) }) },
+};
+vm.runInNewContext(packingTestSource, packingSandbox);
+const pendingDomesticSnapshot = JSON.stringify({
+  version: 2,
+  requestKey: 'sm-12345678',
+  deliveryMode: 'JP_DOMESTIC_SIZE',
+  lines: [],
+});
+const pendingKeyboard = packingSandbox.buildPackingKeyboard_('', pendingDomesticSnapshot);
+assert.ok(pendingKeyboard.flat().some(button => button.callback_data === 'pack:sm-12345678:60'));
+assert.equal(packingSandbox.buildPackingKeyboard_('', JSON.stringify({ version: 2, deliveryMode: 'JP_DOMESTIC_SIZE' })), null);
+
+const snapshotRows = [
+  [JSON.stringify({ requestKey: 'sm-12345678' })],
+  [JSON.stringify({ requestKey: 'sm-87654321' })],
+];
+const snapshotSheet = {
+  getLastRow: () => 3,
+  getRange: () => ({ getDisplayValues: () => snapshotRows }),
+};
+assert.equal(packingSandbox.findUniqueOrderByRequestKey_(snapshotSheet, 'sm-12345678', { 'Order Line Snapshot JSON': 0 }), 2);
+assert.throws(
+  () => packingSandbox.findUniqueOrderByRequestKey_(
+    { getLastRow: () => 3, getRange: () => ({ getDisplayValues: () => [snapshotRows[0], snapshotRows[0]] }) },
+    'sm-12345678',
+    { 'Order Line Snapshot JSON': 0 },
+  ),
+  /must match exactly one Orders row/,
+);
+
+console.log('Apps Script deployment and invoice safety checks passed (17 static assertions plus in-memory notification and packing simulations).');
