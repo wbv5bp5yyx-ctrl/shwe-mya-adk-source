@@ -1,5 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
 
 const { GoogleSheetsProductCatalogReader, GoogleSheetsDeliveryRateReader } = require('../.test-dist/src/adapters/googleSheetsReaders.js')
 const { GoogleSheetsOrderStore, GoogleSheetsOrderSnapshotReader, GoogleSheetsPaymentReader } = require('../.test-dist/src/adapters/googleSheetsTransactions.js')
@@ -36,6 +38,16 @@ const productRows = [
   ['SM-064', 'ငါးနုသန်းခြောက်', '', 'ငါးခြောက်', '10သား', '990', '', 'No', '10', 'https://drive.google.com/file/d/test/view', '', '¥'],
   ['SM-065', 'ငါးရံ့ခြောက်', '', 'ငါးခြောက်', '1 ထုပ်', '1200', '', 'No', '4', '', '0.4', '¥', '2027-01-01'],
 ]
+
+test('ambiguous product lookup is handed to staff and destination spreadsheet ID is not committed', () => {
+  const lookupSource = fs.readFileSync(path.join(__dirname, '../src/tools/productLookup.ts'), 'utf8')
+  const configSource = fs.readFileSync(path.join(__dirname, '../agent.config.ts'), 'utf8')
+  assert.match(lookupSource, /status: 'staff_check', reason: 'ambiguous_product_match'/)
+  assert.match(lookupSource, /const isSku = Boolean\(sku && sku\.trim\(\)\)/)
+  assert.doesNotMatch(lookupSource, /choose_variant|rowNumber|selectedName|selectedVariant/)
+  assert.doesNotMatch(configSource, /1H1xE-/)
+  assert.match(configSource, /productSpreadsheetId: z\.string\(\)\.min\(1\)/)
+})
 
 test('read-only product adapter scans 40-row chunks, stops after two empty chunks and rereads exact rows', async () => {
   const calls = []
