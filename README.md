@@ -61,7 +61,7 @@ Key workflow rules implemented in source:
 - Expiry accepts D.M.YYYY, D/M/YYYY, D-M-YYYY and ISO dates, validates real Gregorian dates, displays DD.MM.YYYY and stores ISO in order snapshots. Blank expiry does not block inquiry.
 - Product inquiry may send a safe image even if price or expiry requires staff confirmation. Expired products are not offered. Wholesale price, weight, SKU and internal row numbers are not customer-facing.
 - Order submission checks the exact Production Orders A:T header row, uses immutable snapshot v1/v2, a confirmation-message-scoped idempotency key and one append attempt. Order ID remains blank until staff assigns it after review; Apps Script handles bounded staff notifications.
-- Japan domestic packing uses H origin, I prefecture, J city and K:Q/S:T fees. The Worker `/send-order-total` → Apps Script `get_order_quote_for_messenger` trusted quote contract is reconciled at source level.
+- Japan domestic packing looks up Delivery Rate by H origin + I destination prefecture only. J is the regional classification (e.g. `関東`), not a city lookup key; K:Q/S:T contain size/Letter Pack fees and R contains currency. The H+I pair must identify exactly one row. The Worker `/send-order-total` → Apps Script `get_order_quote_for_messenger` trusted quote contract is reconciled at source level.
 - Recipient-bound actions receive trusted Messenger identifiers through closures; sender and user PSID tags must agree. The Worker independently checks recent Page activity and the messaging window.
 - Myanmar-origin per-kg delivery requests are redirected to the Shwe & Mya Store page. Promotions other than exact `No` remain staff-confirmation-only.
 
