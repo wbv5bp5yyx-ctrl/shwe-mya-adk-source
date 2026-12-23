@@ -1,4 +1,4 @@
-name: Validate ADK source
+name: Deprecated ADK validation (disabled)
 
 on:
   workflow_dispatch:
@@ -6,75 +6,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: adk-validation-manual
-  cancel-in-progress: false
-
 jobs:
-  validate:
+  disabled:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      BOTPRESS_TOKEN: ${{ secrets.BOTPRESS_TOKEN }}
     steps:
-      - name: Check required Botpress credential
-        shell: bash
+      - name: Prevent accidental Botpress agent linking or publishing
         run: |
-          if [ -z "$BOTPRESS_TOKEN" ]; then
-            echo "::error::Add the BOTPRESS_TOKEN repository Actions secret before running this workflow."
-            exit 1
-          fi
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install repository dependencies
-        run: npm install --no-audit --no-fund --package-lock=false
-
-      - name: Syntax-check Apps Script sources
-        run: |
-          node --check --input-type=commonjs < apps-script/Code.gs
-          node --check --input-type=commonjs < apps-script/Invoice.gs
-
-      - name: Syntax-check Cloudflare Worker source
-        run: node --check --input-type=module < workers/shwe-mya-invoice/worker.js
-
-      - name: Test trusted Apps Script invoice gate
-        run: node scripts/test-verified-invoice.js
-
-      - name: Test private Drive image retrieval
-        run: node scripts/test-private-drive-image.js
-
-      - name: Run adapter tests
-        run: npm run test:adapters
-
-      - name: TypeScript typecheck
-        run: npm run typecheck
-
-      - name: Install Botpress ADK CLI
-        run: curl -fsSL https://github.com/botpress/adk/releases/latest/download/install.sh | bash
-
-      - name: Verify ADK CLI
-        run: adk --version
-
-      - name: Authenticate Botpress CLI
-        run: adk login
-
-      - name: Link project to the existing Development Bot
-        run: |
-          adk link \
-            --workspace wkspace_01M9HX811KXWR2JNK35W4J7X5J \
-            --bot fc682b75-20ba-4e5d-990e-162e79243dee \
-            --dev 21932bcb-7f8b-4731-bc72-358e1c3d9e0a \
-            --local
-
-      - name: Validate ADK project
-        run: adk check
-
-      - name: Build ADK project
-        run: adk build
+          echo "This workflow is disabled because it previously linked a Botpress Cloud agent."
+          echo "Use the source-only validation workflow with an explicit source_ref."
+          echo "No Botpress agent, channel, or production resource is changed by this disabled workflow."
+          exit 1
