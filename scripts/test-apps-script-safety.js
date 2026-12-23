@@ -12,14 +12,11 @@ assert.match(source, /function\s+testStaffTelegramNotification\s*\(/);
 assert.match(source, /STAFF_TELEGRAM_TEST_STATUS/);
 assert.match(source, /staffNotificationTriggerCount/);
 assert.match(source, /const STAFF_NOTIFICATION_BATCH_LIMIT = 10/);
-assert.doesNotMatch(source, /function\\s+generateUniqueOrderId_\\s*\\(/);
-assert.doesNotMatch(source, /generateUniqueOrderId_\\s*\\(/);
-assert.match(source, /setValue\\('SENDING'\\)/);
-assert.match(source, /setValue\\('UNKNOWN'\\)/);
+assert.doesNotMatch(source, /function\s+generateUniqueOrderId_\s*\(/);
+assert.doesNotMatch(source, /generateUniqueOrderId_\s*\(/);
+assert.match(source, /setValue\('SENDING'\)/);
+assert.match(source, /setValue\('UNKNOWN'\)/);
 assert.match(source, /limitReached: attempted >= STAFF_NOTIFICATION_BATCH_LIMIT/);
-console.log('Apps Script deployment and invoice safety checks passed (14 static assertions plus in-memory notification simulation).');
-
-
 const packingSource = fs.readFileSync(new URL('../apps-script/Packing.gs', import.meta.url), 'utf8');
 assert.match(packingSource, /snapshot && snapshot\.requestKey/);
 assert.match(packingSource, /findUniqueOrderByRequestKey_/);
@@ -115,3 +112,5 @@ assert.equal(telegramCalls, 12, 'UNKNOWN row must not be retried and one failure
 assert.equal(ordersSheet.values[1][0], '', 'Processor must not generate an Order ID');
 assert.equal(ordersSheet.values[11][12], 'YES');
 assert.equal(ordersSheet.values[12][12], 'YES');
+
+console.log('Apps Script deployment and invoice safety checks passed (17 static assertions plus in-memory notification simulation).');
