@@ -22,7 +22,7 @@ test('route-only delivery lookup accepts one exact active row and fails closed o
   })
   assert.equal(lookupDeliveryRate({ origin: 'Japan', destination: 'Yangon', routeRows: [...routeRows, ...routeRows] }).reason, 'duplicate_active_routes')
   assert.equal(lookupDeliveryRate({ origin: 'Myanmar', destination: 'Japan', routeRows }).status, 'redirect')
-  assert.equal(lookupDeliveryRate({ origin: 'Japan', destination: 'Tokyo', routeRows }).status, 'staff_packing_required')
+  assert.equal(lookupDeliveryRate({ origin: 'Japan', destination: 'Japan', routeRows }).status, 'staff_packing_required')
 })
 
 test('ADK workflow routing excludes the internal admin test and contains no legacy Botpress tool calls', () => {
@@ -229,11 +229,13 @@ test('Orders adapter maps A:T, embeds idempotency key, detects duplicates, and n
   }
   const store = new GoogleSheetsOrderStore(client, { spreadsheetId: 'approved-sheet' })
   const result = await store.appendPendingOrder(makeOrder(snapshot.json), 'request-001')
-  assert.deepEqual(result, { ok: true, rowNumber: 22 })
+  assert.equal(result.ok, true)
+  assert.equal(result.rowNumber, 22)
+  assert.match(result.orderId, /^SM-[A-Z2-9]{8}$/)
   assert.equal(appendCalls, 1)
   const row = appended.values[0]
   assert.equal(row.length, 20)
-  assert.equal(row[0], '')
+  assert.equal(row[0], result.orderId)
   assert.equal(row[1], '')
   assert.equal(row[3], '')
   assert.equal(row[10], 'Pending')

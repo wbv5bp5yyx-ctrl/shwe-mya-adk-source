@@ -62,7 +62,7 @@ const orderHeaders = [
   'Notification Sent', 'Notified At',
 ];
 const orderRows = Array.from({ length: 12 }, (_, index) => [
-  '', '', 'Customer ' + (index + 1), '', 'SKU-1', '1',
+  'SM-TEST' + String(index + 1).padStart(4, '0'), '', 'Customer ' + (index + 1), '', 'SKU-1', '1',
   '100', '0', '100', 'Address', 'Pending',
   JSON.stringify({ version: 2, requestKey: 'sm-' + String(index + 1).padStart(8, '0'), deliveryMode: 'JP_DOMESTIC_SIZE' }),
   '', '',
@@ -98,7 +98,7 @@ assert.equal(firstBatch.attempted, 10);
 assert.equal(firstBatch.sent, 9);
 assert.equal(firstBatch.unknown, 1);
 assert.equal(firstBatch.batchLimit, 10);
-assert.equal(ordersSheet.values[1][0], '', 'Order ID must remain blank for staff assignment');
+assert.equal(ordersSheet.values[1][0], 'SM-TEST0001', 'Auto-generated Order ID must be present');
 assert.equal(ordersSheet.values[1][12], 'UNKNOWN');
 assert.equal(ordersSheet.values[2][12], 'YES');
 assert.equal(ordersSheet.values[11][12], '');
@@ -109,7 +109,7 @@ assert.equal(secondBatch.attempted, 2);
 assert.equal(secondBatch.sent, 2);
 assert.equal(secondBatch.unknown, 0);
 assert.equal(telegramCalls, 12, 'UNKNOWN row must not be retried and one failure must not stop later rows');
-assert.equal(ordersSheet.values[1][0], '', 'Processor must not generate an Order ID');
+assert.equal(ordersSheet.values[1][0], 'SM-TEST0001', 'Processor must not change the Order ID');
 assert.equal(ordersSheet.values[11][12], 'YES');
 assert.equal(ordersSheet.values[12][12], 'YES');
 

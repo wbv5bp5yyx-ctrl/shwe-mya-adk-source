@@ -8,7 +8,8 @@
     "esModuleInterop": true,
     "outDir": ".test-dist",
     "rootDir": ".",
-    "types": []
+    "types": [],
+    "resolveJsonModule": true
   },
   "include": [
     "src/adapters/googleSheetsReaders.ts",
@@ -31,6 +32,8 @@
     "src/ports/productCatalog.ts",
     "src/services/deliveryQuote.ts",
     "src/services/pendingOrder.ts",
-    "src/services/verifiedInvoice.ts"
+    "src/services/verifiedInvoice.ts",
+    "src/conversations/workflowCatalog.ts",
+    "src/conversations/adkPlaybookOverrides.ts"
   ]
 }
