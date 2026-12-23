@@ -24,4 +24,4 @@ jobs:
           printf '{"botId":"%s","workspaceId":"%s","apiUrl":"https://api.botpress.cloud"}' "${{matrix.bot}}" "${{matrix.ws}}" > agent.json
           if [ "${{matrix.name}}" = "A" ]; then TOKEN="$PAT_A"; else TOKEN="$PAT_B"; fi
           ./node_modules/.bin/adk login --token "$TOKEN"
-          ./node_modules/.bin/adk deploy
+          ./node_modules/.bin/adk deploy -y
