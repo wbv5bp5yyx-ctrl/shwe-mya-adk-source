@@ -1,10 +1,10 @@
 # Japan Domestic Packing Workflow — Apps Script Installation
 
-This branch contains the proposed source changes for automatic Order IDs, Telegram packing-size selection, domestic delivery-fee calculation, and invoice packing details.
+This branch contains the proposed source changes for staff-assigned Order IDs, bounded Telegram notifications, Telegram packing-size selection, domestic delivery-fee calculation, and invoice packing details.
 
 ## Files in this branch
 
-- `apps-script/Code.gs` — automatic Order ID generation, Telegram packing callback routing, domestic invoice validation, and domestic payment-proof matching.
+- `apps-script/Code.gs` — bounded row-isolated Telegram notifications, staff-assigned Order ID handling, packing callback routing, domestic invoice validation, and domestic payment-proof matching.
 - `apps-script/Packing.gs` — new staff packing-size callback, exact H+I+J delivery-rate lookup, Letter Pack checks, quote relay, and read-only preflight.
 - `apps-script/Invoice.gs` — invoice integration; existing payment-confirmed invoice gate is preserved.
 - `workers/shwe-mya-invoice/worker.js` — proposed Worker additions for Messenger delivery of the staff-approved order total and packing type on the final invoice.
@@ -30,14 +30,15 @@ Existing `INVOICE_WORKER_URL` and `APPS_SCRIPT_WEBHOOK_SECRET` properties must r
 5. Do not set a `JP_ORIGIN_PREFECTURE` Script Property; the dispatch origin is read from Delivery Rate column H.
 6. Run `diagnosePackingSetup_()` as a read-only preflight. It checks the existing Orders A:T headers, Delivery Rate H:T headers, the unique H-column origin, and existing Worker URL/secret presence. It does not write to Sheets or send messages.
 7. Redeploy the existing Apps Script Web App deployment using the same URL. Do not create a new Web App URL or change existing webhook properties.
-8. Do not manually run `processStaffNotifications()`: it sends real Telegram messages. Let the existing trigger process new orders after the owner approves a live test.
+8. Do not manually run `processStaffNotifications()`: it sends real Telegram messages. The processor is capped at 10 attempts per trigger run, isolates row failures, and marks uncertain sends `UNKNOWN` so they are not retried automatically. Let the existing trigger run only after the owner approves deployment.
 
 ## Data and workflow contract
 
 - Orders A:T remains unchanged. No new tab or column is created.
-- Order ID is generated once, under the existing Apps Script script lock, before the New Order Telegram notification.
+- The chatbot appends the Pending order with Order ID blank. Staff assigns the Order ID after reviewing the order; Apps Script must never generate it.
+- For a domestic order whose Order ID is still blank, the staff notification's packing buttons carry the immutable requestKey stored in Orders column T. After staff assigns a unique Order ID, the callback resolves the exact row by requestKey and verifies that the assigned Order ID uniquely identifies the same row before changing delivery fee, total or snapshot.
 - Domestic orders use T JSON object version 2 with `deliveryMode: "JP_DOMESTIC_SIZE"`. Japan → Myanmar per-kilogram orders retain version 1 and the existing A:F route calculation.
-- Staff buttons select 60/80/100/120/140/160/170 Size, Letter Pack Light, or Letter Pack Plus. Callback data includes the exact Order ID; no “latest row” lookup is used.
+- Staff buttons select 60/80/100/120/140/160/170 Size, Letter Pack Light, or Letter Pack Plus. Before staff assigns an Order ID, callback data carries the immutable requestKey; after assignment the callback verifies the exact row and unique Order ID. No “latest row” lookup is used.
 - Domestic rate lookup requires an exact Delivery Rate H (origin) + I (destination prefecture) + J (destination city) match, with fee columns K:Q or S:T and currency R. H:T headers are checked exactly and fees are tax-inclusive.
 - Letter Pack is blocked above 4 kg. Selecting Light/Plus is the staff's explicit confirmation of the corresponding thickness category (Light ≤3 cm; Plus >3 cm).
 - Domestic free delivery is applied only when currency is ¥, every line is confirmed non-sale, and goods subtotal is at least ¥8,000. A sale line or Ks currency means the table fee is charged. Japan → Myanmar per-kilogram shipping always charges the A:F rate.
