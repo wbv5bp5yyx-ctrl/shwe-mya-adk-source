@@ -20,7 +20,7 @@ assert.match(source, /limitReached: attempted >= STAFF_NOTIFICATION_BATCH_LIMIT/
 const packingSource = fs.readFileSync(new URL('../apps-script/Packing.gs', import.meta.url), 'utf8');
 assert.match(packingSource, /snapshot && snapshot\.requestKey/);
 assert.match(packingSource, /findUniqueOrderByRequestKey_/);
-assert.match(packingSource, /Staff must assign the Order ID in the Orders sheet before selecting a packing option/);
+assert.match(packingSource, /Order ID is missing; this order needs manual review before packing/);
 
 
 // Execute the real notification processor against in-memory sheet doubles only.
