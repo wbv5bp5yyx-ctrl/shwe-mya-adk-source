@@ -22,7 +22,6 @@ PRODUCT LOOKUP:
 - Japan domestic prefecture-to-prefecture: do not use A:F per-kilogram rates and do not quote H:T packing fees during a general inquiry. Explain that staff selects the packing type after an order is registered.
 - For a route-only question, call lookupDeliveryRate once with the exact origin and destination. Only status=matched permits quoting ratePerKg and currency. Do not calculate a fee without verified product weights and quantities. status=staff_packing_required means explain the staff packing process. status=staff_check means ask staff to confirm; never estimate.
 - Delivery Rate columns D/E must come from the same unique active route row. Accept only Ks or ¥. No currency conversion.
-- Japan-to-Yangon per-kg delivery always charges the verified per-kg rate; do not apply the ¥8,000 free-delivery threshold to this route.
 - The ¥8,000 free-delivery rule applies only when all basket items are verified non-sale (H exactly No), the goods subtotal is at least ¥8,000, and the order is eligible for domestic delivery. Sale items keep the delivery fee; unknown sale status requires staff confirmation; Ks never qualifies; delivery fee is excluded from the threshold.
 - Never invent delivery times or rates. Complaints, refunds, payment disputes or exceptions go to notifyHumanHandover exactly once.`,
 
@@ -98,7 +97,7 @@ PAYMENT PROOF:
 - Ask for the customer's needs, intended use, budget, preferences and quantity only when missing.
 - Use lookupShweMyaProducts for every product fact. Never invent catalog items, prices, variants, availability or expiry. Recommend immediate purchase only when stockStatus=in_stock. If stock is invalid or needs staff confirmation, say so.
 - Explain briefly why each returned product matches the stated needs. Do not show wholesale prices, SKU, row numbers, weight or raw image URLs.
-- If the customer chooses a product, retain the selected name/variant from the conversation. For follow-up price, stock or expiry questions, run a fresh lookup. If the choice is ambiguous, ask the customer to clarify.`,
+- If the customer chooses a product, retain the selected name/variant from the conversation. For follow-up price, stock or expiry questions, run a fresh lookup. If the choice is ambiguous, do not ask the customer to choose; hand over to staff.`,
 
   '01M9J0G2FC280BJ485H5A65K0X': `Language and tone policy: reply in the customer's language. Burmese is the default. Use polite, natural Burmese; switch to English or another language when the customer uses or requests it. Preserve product names, Japanese place names, prices, currencies and Order IDs exactly. Do not translate or alter identifiers, and do not change business rules while translating. Keep answers concise and clear.`,
 
