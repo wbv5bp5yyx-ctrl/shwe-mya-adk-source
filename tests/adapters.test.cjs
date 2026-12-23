@@ -7,6 +7,7 @@ const { quoteDelivery } = require('../.test-dist/src/domain/delivery.js')
 const { calculateBasket } = require('../.test-dist/src/domain/checkout.js')
 const { createOrderSnapshot } = require('../.test-dist/src/domain/order-snapshot.js')
 const { buildVerifiedInvoiceFromSheets } = require('../.test-dist/src/services/verifiedInvoice.js')
+const { inquireByProductName } = require('../.test-dist/src/services/productInquiry.js')
 
 const productRows = [
   ['SM-064', 'ငါးနုသန်းခြောက်', '', 'ငါးခြောက်', '10သား', '990', '', 'No', '10', 'https://drive.google.com/file/d/test/view', '', '¥'],
@@ -136,4 +137,62 @@ test('Orders snapshot reader and invoice gate require matching immutable snapsho
   const paymentsPending = { findByOrderId: async () => ({ ok: true, payment: { orderId: 'SM-100', amount: 2780, currency: '¥', status: 'pending_staff_verification' } }) }
   const blocked = await buildVerifiedInvoiceFromSheets({ orderId: 'SM-100', orders, payments: paymentsPending })
   assert.equal(blocked.status, 'staff_check')
+})
+
+
+test('product inquiry keeps independently verified products when other matches need review', async () => {
+  const base = {
+    description: 'description',
+    category: 'snack',
+    variant: 'standard',
+    retailPrice: 1200,
+    wholesalePrice: 800,
+    promotion: 'No',
+    stock: 5,
+    imageUrl: '',
+    weightKg: 0.5,
+    currency: '¥',
+    expiryDate: '2027-01-01',
+  }
+  const valid = { ...base, sku: 'SM-VALID', name: 'Valid Product' }
+  const missingExpiry = { ...base, sku: 'SM-EXPIRY', name: 'Expiry Pending', expiryDate: '' }
+  const expired = { ...base, sku: 'SM-EXPIRED', name: 'Expired Product', expiryDate: '2026-01-01' }
+  const outOfStock = { ...base, sku: 'SM-OUT', name: 'Out of Stock', stock: 0 }
+  let categoryCalls = 0
+  const reader = {
+    findByProductNameContains: async () => ({ ok: true, rows: [valid, missingExpiry, expired, outOfStock] }),
+    findByCategoryContains: async () => { categoryCalls++; return { ok: true, rows: [] } },
+    findByExactSku: async () => ({ ok: true, rows: [] }),
+  }
+
+  const result = await inquireByProductName(reader, 'Product', '2026-12-23')
+  assert.equal(result.status, 'matched')
+  assert.equal(result.products.length, 1)
+  assert.equal(result.products[0].sku, 'SM-VALID')
+  assert.equal(result.omittedCount, 3)
+  assert.equal(result.staffCheckRequired, true)
+  assert.ok(result.staffCheckReasons.includes('expiry_date_unverified'))
+  assert.ok(result.staffCheckReasons.includes('expired_product_excluded'))
+  assert.ok(result.staffCheckReasons.includes('out_of_stock_product_excluded'))
+  assert.equal('wholesalePrice' in result.products[0], false)
+  assert.equal(categoryCalls, 0)
+})
+
+test('product inquiry only uses category fallback after a successful empty name search', async () => {
+  let categoryCalls = 0
+  const row = {
+    sku: 'SM-CAT', name: 'Category Match', description: '', category: 'snack',
+    variant: '', retailPrice: 1500, wholesalePrice: 900, promotion: 'No',
+    stock: 2, imageUrl: '', weightKg: 0.25, currency: 'Ks', expiryDate: '2027-01-01',
+  }
+  const reader = {
+    findByProductNameContains: async () => ({ ok: true, rows: [] }),
+    findByCategoryContains: async () => { categoryCalls++; return { ok: true, rows: [row] } },
+    findByExactSku: async () => ({ ok: true, rows: [] }),
+  }
+  const result = await inquireByProductName(reader, 'snack', '2026-12-23')
+  assert.equal(result.status, 'matched')
+  assert.equal(result.source, 'category')
+  assert.equal(result.products.length, 1)
+  assert.equal(categoryCalls, 1)
 })
