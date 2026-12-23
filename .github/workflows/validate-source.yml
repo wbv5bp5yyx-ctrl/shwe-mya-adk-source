@@ -2,6 +2,12 @@ name: Validate source and tests
 
 on:
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Repository branch or tag to validate (not deployed or published)"
+        required: true
+        default: "adk2-full-workflow-reconstruction-2026-12-23"
+        type: string
 
 permissions:
   contents: read
@@ -15,8 +21,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: Checkout
+      - name: Checkout selected source ref
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+
+      - name: Show selected source ref
+        run: echo "Validating source ref: ${{ inputs.source_ref }}"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -30,6 +41,7 @@ jobs:
         run: |
           node --check --input-type=commonjs < apps-script/Code.gs
           node --check --input-type=commonjs < apps-script/Invoice.gs
+          node --check --input-type=commonjs < apps-script/Packing.gs
 
       - name: Syntax-check Cloudflare Worker
         run: node --check --input-type=module < workers/shwe-mya-invoice/worker.js
