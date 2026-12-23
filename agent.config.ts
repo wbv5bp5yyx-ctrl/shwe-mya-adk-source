@@ -19,7 +19,7 @@ export default defineConfig({
   },
   configuration: {
     schema: z.object({
-      productSpreadsheetId: z.string().default('1H1xE-bNgszF4f_FmkpwjiDt-D6W0XPPyVmECKfyGydk'),
+      productSpreadsheetId: z.string().min(1).describe('Set the approved Production spreadsheet ID in the destination account configuration; do not commit it to source.'),
       appsScriptWebAppUrl: z.string().url().optional(),
       invoiceWorkerBaseUrl: z.string().url().default('https://shwe-mya-invoice.tz94s44kjv.workers.dev'),
     }),
