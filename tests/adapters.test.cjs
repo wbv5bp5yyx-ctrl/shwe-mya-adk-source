@@ -158,9 +158,10 @@ test('product inquiry keeps independently verified products when other matches n
   const missingExpiry = { ...base, sku: 'SM-EXPIRY', name: 'Expiry Pending', expiryDate: '' }
   const expired = { ...base, sku: 'SM-EXPIRED', name: 'Expired Product', expiryDate: '2026-01-01' }
   const outOfStock = { ...base, sku: 'SM-OUT', name: 'Out of Stock', stock: 0 }
+  const saleNeedsStaff = { ...base, sku: 'SM-SALE', name: 'Sale Needs Staff', promotion: 'Yes' }
   let categoryCalls = 0
   const reader = {
-    findByProductNameContains: async () => ({ ok: true, rows: [valid, missingExpiry, expired, outOfStock] }),
+    findByProductNameContains: async () => ({ ok: true, rows: [valid, missingExpiry, expired, outOfStock, saleNeedsStaff] }),
     findByCategoryContains: async () => { categoryCalls++; return { ok: true, rows: [] } },
     findByExactSku: async () => ({ ok: true, rows: [] }),
   }
@@ -169,11 +170,12 @@ test('product inquiry keeps independently verified products when other matches n
   assert.equal(result.status, 'matched')
   assert.equal(result.products.length, 1)
   assert.equal(result.products[0].sku, 'SM-VALID')
-  assert.equal(result.omittedCount, 3)
+  assert.equal(result.omittedCount, 4)
   assert.equal(result.staffCheckRequired, true)
   assert.ok(result.staffCheckReasons.includes('expiry_date_unverified'))
   assert.ok(result.staffCheckReasons.includes('expired_product_excluded'))
   assert.ok(result.staffCheckReasons.includes('out_of_stock_product_excluded'))
+  assert.ok(result.staffCheckReasons.includes('promotion_requires_staff_confirmation'))
   assert.equal('wholesalePrice' in result.products[0], false)
   assert.equal(categoryCalls, 0)
 })
