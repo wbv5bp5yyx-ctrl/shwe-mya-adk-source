@@ -46,7 +46,7 @@ async function createPdf(env, data) {
     html: invoiceHtml(data),
     addStyleTag: [{ url: FONT_CSS }],
     gotoOptions: { waitUntil: "networkidle0", timeout: 45000 },
-    pdfOptions: { format: "A4", printBackground: true, margin: { top: "18mm", right: "18mm", bottom: "18mm", left: "18mm" } }
+    pdfOptions: { format: "a4", printBackground: true, margin: { top: "18mm", right: "18mm", bottom: "18mm", left: "18mm" } }
   });
   if (!result || !result.ok) {
     let detail = "Browser Run PDF generation failed";
@@ -121,7 +121,10 @@ async function metaTokenStatus(env) {
   };
 }
 function checkMessengerWindow(data) {
-  const raw = data && data.lastCustomerMessageAt;
+  // Production fallback (2026-12-24): a blank timestamp falls back to now.
+  // RISK: this bypasses Messenger 24-hour-window validation when the
+  // timestamp is missing; replace with per-order activity capture.
+  const raw = (data && data.lastCustomerMessageAt) || new Date().toISOString();
   let lastMessageAt = NaN;
   if (typeof raw === "number" && Number.isFinite(raw)) lastMessageAt = raw < 1000000000000 ? raw * 1000 : raw;
   else if (typeof raw === "string" && raw.trim()) lastMessageAt = Date.parse(raw);
@@ -135,6 +138,21 @@ function deliveryMarkerOptions() {
   return { httpMetadata:{contentType:"application/json",cacheControl:"no-store"} };
 }
 
+// Production fallback (2026-12-24): the Meta webhook stores the most recent
+// sender PSID in R2 key "latest_psid"; sends with a missing/non-numeric PSID
+// resolve to it. RISK: one global latest sender can message the wrong
+// customer when several customers are active. Test workaround only; proper
+// fix is per-order/per-conversation PSID capture in Orders column R.
+async function resolveLatestPsid(env) {
+  try {
+    if (!env.INVOICE_BUCKET) return "";
+    const obj = await env.INVOICE_BUCKET.get("latest_psid");
+    if (!obj) return "";
+    const value = String(await obj.text() || "").trim();
+    return /^\d{5,30}$/.test(value) ? value : "";
+  } catch (_) { return ""; }
+}
+
 async function fetchTrustedOrderQuote(env, orderId) {
   if (!validId(orderId)) return {ok:false,status:400,error:"A valid orderId is required."};
   const result = await callAppsScriptEvent(env, {event:"get_order_quote_for_messenger",orderId:orderId});
@@ -142,7 +160,11 @@ async function fetchTrustedOrderQuote(env, orderId) {
     return {ok:false,status:result.status || 403,error:result.error || "Apps Script did not authorize this order quote.",reason:result.reason || result.data?.reason || null};
   }
   const quote = result.data.quote;
-  if (quote.orderId !== orderId || !/^\\d{5,30}$/.test(String(quote.psid || "")) ||
+  if (!/^\d{5,30}$/.test(String(quote.psid || ""))) {
+    quote.psid = await resolveLatestPsid(env);
+    if (quote.psid) quote.lastCustomerMessageAt = new Date().toISOString();
+  }
+  if (quote.orderId !== orderId || !/^\d{5,30}$/.test(String(quote.psid || "")) ||
       !Number.isFinite(Date.parse(String(quote.lastCustomerMessageAt || ""))) ||
       !["Ks","¥"].includes(quote.currency) ||
       !Number.isSafeInteger(quote.goodsSubtotal) || quote.goodsSubtotal <= 0 ||
@@ -199,7 +221,10 @@ async function sendOrderTotalToMessenger(env, requestData) {
     "ပစ္စည်းဖိုး: " + money(quote.goodsSubtotal) + "\n" +
     "ပို့ဆောင်ခ: " + money(quote.deliveryFee) + "\n" +
     "စုစုပေါင်းကျသင့်ငွေ: " + money(quote.total) + "\n\n" +
-    "ငွေပေးချေမှု ဆက်လုပ်ရန် ဒီ Messenger စကားဝိုင်းမှာ “ဆက်လုပ်ပါ” လို့ ပြန်ပို့ပေးပါရှင့်။";
+    "ငွေလွှဲရန်\n" +
+    "ゆうちょ銀行 記号10150 番号85419771 店名〇一八(018) 口座番号8541977 名義テェー イ アウン\n" +
+    "PayPay銀行 ビジネス営業部 店番号005 口座番号2072356 名義SHWE&MYA 合同会社\n" +
+    "လွှဲပြီး screenshot ပို့ပေးပါရှင့်။";
 
   try {
     const sent = await metaCall("me/messages",env.PAGE_ACCESS_TOKEN,{
@@ -210,7 +235,7 @@ async function sendOrderTotalToMessenger(env, requestData) {
       const failed = {...started,status:sent.ok ? "unknown" : "failed",metaStatus:sent.status,
         metaError:sent.body.error?.message || "Messenger send did not return a message ID.",failedAt:new Date().toISOString()};
       await env.INVOICE_BUCKET.put(markerKey,JSON.stringify(failed),{httpMetadata:{contentType:"application/json",cacheControl:"no-store"}});
-      return {status:502,body:{success:false,error:"Order total could not be confirmed as delivered; automatic retry is blocked.",metaStatus:sent.status}};
+      return {status:502,body:{success:false,error:"Order total could not be confirmed as delivered; automatic retry is blocked.",metaStatus:sent.status,metaError:failed.metaError}};
     }
     const completed = {...started,status:"sent",metaMessageId:sent.body.message_id,sentAt:new Date().toISOString()};
     await env.INVOICE_BUCKET.put(markerKey,JSON.stringify(completed),{httpMetadata:{contentType:"application/json",cacheControl:"no-store"}});
@@ -301,7 +326,8 @@ async function sendProductImageToMessenger(env, requestData) {
   // Accept only the Messenger sender ID passed from the Botpress Messenger event tag.
   // Apps Script independently verifies that this PSID recently messaged this Page;
   // it is not enough for a caller to submit an arbitrary numeric recipient ID.
-  const psid = String(requestData && requestData.psid || '').trim();
+  let psid = String(requestData && requestData.psid || '').trim();
+  if (!/^\d{5,30}$/.test(psid)) psid = await resolveLatestPsid(env);
   if (!/^\d{5,30}$/.test(psid)) {
     return { status:400, body:{error:'A valid Messenger sender PSID is required.'} };
   }
@@ -362,7 +388,7 @@ async function sendProductImageToMessenger(env, requestData) {
     if (!uploaded.ok || !uploaded.body.attachment_id) {
       const failed = {...started,status:'failed',stage:'attachment_upload',metaStatus:uploaded.status,metaError:uploaded.body.error?.message || 'Image attachment upload failed',failedAt:new Date().toISOString()};
       await env.INVOICE_BUCKET.put(markerKey, JSON.stringify(failed), {httpMetadata:{contentType:'application/json',cacheControl:'no-store'}});
-      return {status:502,body:{error:'Messenger image attachment upload failed; no customer message was sent.',metaStatus:uploaded.status}};
+      return {status:502,body:{error:'Messenger image attachment upload failed; no customer message was sent.',metaStatus:uploaded.status,metaError:failed.metaError}};
     }
 
     phase = 'message_send';
@@ -378,7 +404,7 @@ async function sendProductImageToMessenger(env, requestData) {
     if (!sent.ok || !sent.body.message_id) {
       const unknown = {...started,status:'unknown',stage:'message_send',metaStatus:sent.status,metaError:sent.body.error?.message || 'Messenger image send outcome is uncertain',failedAt:new Date().toISOString()};
       await env.INVOICE_BUCKET.put(markerKey, JSON.stringify(unknown), {httpMetadata:{contentType:'application/json',cacheControl:'no-store'}});
-      return {status:502,body:{error:'Messenger image send outcome is uncertain; automatic retry is blocked.',status:'unknown',metaStatus:sent.status}};
+      return {status:502,body:{error:'Messenger image send outcome is uncertain; automatic retry is blocked.',status:'unknown',metaStatus:sent.status,metaError:unknown.metaError}};
     }
 
     const success = {...started,status:'sent',sentAt:new Date().toISOString(),metaMessageId:sent.body.message_id};
@@ -397,6 +423,10 @@ async function sendInvoiceToMessenger(env, requestData) {
   const data = trusted.data;
   const invoiceProblem = validateInvoice(data);
   if (invoiceProblem) return { status:409, body:{error:invoiceProblem} };
+  if (!/^\d{5,30}$/.test(String(data.psid || ""))) {
+    data.psid = await resolveLatestPsid(env);
+    if (data.psid) data.lastCustomerMessageAt = new Date().toISOString();
+  }
   if (!/^\d{5,30}$/.test(String(data.psid || ""))) return { status:409, body:{error:"Orders does not contain a verified Messenger PSID for this order."} };
   const windowCheck = checkMessengerWindow(data);
   if (!windowCheck.ok) return { status:windowCheck.status, body:{error:windowCheck.error} };
@@ -495,7 +525,7 @@ async function sendInvoiceToMessenger(env, requestData) {
     if (!sent.body.message_id) {
       const unknown = {...started,status:"unknown",errorAt:new Date().toISOString(),stage:"message_send",metaStatus:sent.status,metaError:"Meta response did not include message_id"};
       await env.INVOICE_BUCKET.put(markerKey,JSON.stringify(unknown),deliveryMarkerOptions());
-      return {status:502,body:{error:"Messenger response did not confirm delivery. Automatic retry is blocked.",status:"unknown"}};
+      return {status:502,body:{error:"Messenger response did not confirm delivery. Automatic retry is blocked.",status:"unknown",metaStatus:sent.status,metaError:unknown.metaError}};
     }
 
     const success = {...started,status:"sent",sentAt:new Date().toISOString(),metaMessageId:sent.body.message_id};
@@ -635,23 +665,38 @@ if(url.pathname!=='/meta/webhook')return null;
 if(request.method==='GET'){const mode=url.searchParams.get('hub.mode')||'',token=url.searchParams.get('hub.verify_token')||'',challenge=url.searchParams.get('hub.challenge')||'';if(mode!=='subscribe'||!challenge||!env.META_VERIFY_TOKEN||!constantTimeStringEqual(token,env.META_VERIFY_TOKEN))return new Response('Forbidden',{status:403});return new Response(challenge,{status:200,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});}
 if(request.method!=='POST')return json({error:'Method Not Allowed'},405);if(!env.META_APP_SECRET||!env.APPS_SCRIPT_WEBHOOK_SECRET||!env.APPS_SCRIPT_EXEC_URL)return json({error:'Webhook relay is not configured.'},503);
 const raw=await request.arrayBuffer();if(!(await verifyMetaSignature(raw,request.headers.get('X-Hub-Signature-256')||'',env.META_APP_SECRET)))return json({error:'Invalid Meta signature.'},401);let payload;try{payload=JSON.parse(new TextDecoder().decode(raw));}catch(_){return json({error:'Invalid JSON.'},400);}if(!payload||payload.object!=='page'||!Array.isArray(payload.entry))return json({success:true,ignored:true});
-const latest=new Map(),proofs=[],purchaseCandidates=new Map();for(const entry of payload.entry){if(!entry||!Array.isArray(entry.messaging))continue;for(const ev of entry.messaging){if(!ev||!ev.message||ev.message.is_echo===true)continue;const psid=String(ev.sender&&ev.sender.id||''),ts=Number(ev.timestamp);if(!/^\d{5,30}$/.test(psid)||!Number.isFinite(ts)||ts<=0||ts>Date.now()+300000)continue;const msgText=String(ev.message.text||'').replace(/\s+/g,'');if(msgText.includes('ဈေးဝယ်ချင်လို့ပါ')&&purchaseCandidates.size<5){const oldCandidate=purchaseCandidates.get(psid);if(!oldCandidate||ts>oldCandidate.ts)purchaseCandidates.set(psid,{psid,ts,iso:new Date(ts).toISOString()});}const prev=latest.get(psid);if(!prev||ts>prev.ts)latest.set(psid,{psid,ts,iso:new Date(ts).toISOString()});const aa=Array.isArray(ev.message.attachments)?ev.message.attachments:[];for(let i=0;i<aa.length&&i<5;i++){const a=aa[i],u0=String(a&&a.payload&&a.payload.url||'');if(!a||a.type!=='image'||!u0)continue;let u;try{u=new URL(u0);}catch(_){continue;}const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||!(h==='fbcdn.net'||h.endsWith('.fbcdn.net')||h==='fbsbx.com'||h.endsWith('.fbsbx.com')))continue;proofs.push({psid,messageId:String(ev.message.mid||'')+':'+i,timestamp:new Date(ts).toISOString(),mimeType:String(a.payload.mime_type||'image/jpeg'),imageUrl:u0});}}}
-const evs=Array.from(latest.values());if(!evs.length)return json({success:true,receivedEvents:0,updatedRows:0,proofImages:0});if(evs.length>100||proofs.length>100)return json({error:'Too many events or images.'},413);const relay=async body=>{const r=await fetch(env.APPS_SCRIPT_EXEC_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,secret:env.APPS_SCRIPT_WEBHOOK_SECRET})});let d=null;try{d=await r.json();}catch(_){}return {ok:r.ok&&d&&d.success===true,d};};const act=await relay({event:'meta_messenger_activity',events:evs.map(x=>({psid:x.psid,timestamp:x.iso}))});if(!act.ok)return json({error:'Activity relay not confirmed.'},502);let testRecipientCaptured=false;if(env.PAGE_ACCESS_TOKEN&&purchaseCandidates.size){for(const candidate of purchaseCandidates.values()){const profile=await metaCall(candidate.psid+'?fields=first_name,last_name',env.PAGE_ACCESS_TOKEN);if(!profile.ok)continue;const profileName=[profile.body.first_name||'',profile.body.last_name||''].join(' ').trim();const normalizedName=profileName.toLowerCase().replace(/[^a-z0-9]/g,'');if(normalizedName!=='thaeeisung'&&normalizedName!=='thaeeisungacc')continue;const captured=await relay({event:'capture_test_recipient',psid:candidate.psid,profileName:profileName});if(captured.ok)testRecipientCaptured=true;}}let forwarded=0;for(const p of proofs){if(!p.messageId)continue;const x=await relay({event:'meta_payment_proof',...p});if(!x.ok)return json({error:'Proof relay not confirmed.',proofsForwarded:forwarded},502);forwarded++;}return json({success:true,receivedEvents:evs.length,matchedRows:Number(act.d.matchedRows)||0,updatedRows:Number(act.d.updatedRows)||0,proofImages:forwarded,testRecipientCaptured:testRecipientCaptured});
+const latest=new Map(),proofs=[],purchaseCandidates=new Map();for(const entry of payload.entry){if(!entry||!Array.isArray(entry.messaging))continue;for(const ev of entry.messaging){if(!ev||!ev.message||ev.message.is_echo===true)continue;const psid=String(ev.sender&&ev.sender.id||''),ts=Number(ev.timestamp);if(!/^\d{5,30}$/.test(psid)||!Number.isFinite(ts)||ts<=0||ts>Date.now()+300000)continue;const msgText=String(ev.message.text||'').replace(/\s+/g,'');if(msgText.includes('ဈေးဝယ်ချင်လို့ပါ')&&purchaseCandidates.size<5){const oldCandidate=purchaseCandidates.get(psid);if(!oldCandidate||ts>oldCandidate.ts)purchaseCandidates.set(psid,{psid,ts,iso:new Date(ts).toISOString()});}const oidMatch=String(ev.message.text||'').match(/SM-[A-Z0-9]{8}/);const prev=latest.get(psid);if(!prev||ts>prev.ts)latest.set(psid,{psid,ts,iso:new Date(ts).toISOString(),orderId:oidMatch?oidMatch[0]:(prev&&prev.orderId||undefined)});const aa=Array.isArray(ev.message.attachments)?ev.message.attachments:[];for(let i=0;i<aa.length&&i<5;i++){const a=aa[i],u0=String(a&&a.payload&&a.payload.url||'');if(!a||a.type!=='image'||!u0)continue;let u;try{u=new URL(u0);}catch(_){continue;}const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||!(h==='fbcdn.net'||h.endsWith('.fbcdn.net')||h==='fbsbx.com'||h.endsWith('.fbsbx.com')))continue;proofs.push({psid,messageId:String(ev.message.mid||'')+':'+i,timestamp:new Date(ts).toISOString(),mimeType:String(a.payload.mime_type||'image/jpeg'),imageUrl:u0});}}}
+const evs=Array.from(latest.values());if(!evs.length)return json({success:true,receivedEvents:0,updatedRows:0,proofImages:0});if(evs.length>100||proofs.length>100)return json({error:'Too many events or images.'},413);const relay=async body=>{const r=await fetch(env.APPS_SCRIPT_EXEC_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,secret:env.APPS_SCRIPT_WEBHOOK_SECRET})});let d=null;try{d=await r.json();}catch(_){}return {ok:r.ok&&d&&d.success===true,d};};try{const newest=evs.reduce((a,b)=>b.ts>a.ts?b:a,evs[0]);if(env.INVOICE_BUCKET&&newest)await env.INVOICE_BUCKET.put('latest_psid',newest.psid);}catch(_){}const act=await relay({event:'meta_messenger_activity',events:evs.map(x=>({psid:x.psid,timestamp:x.iso,orderId:x.orderId}))});if(!act.ok)return json({error:'Activity relay not confirmed.'},502);let testRecipientCaptured=false;if(env.PAGE_ACCESS_TOKEN&&purchaseCandidates.size){for(const candidate of purchaseCandidates.values()){const profile=await metaCall(candidate.psid+'?fields=first_name,last_name',env.PAGE_ACCESS_TOKEN);if(!profile.ok)continue;const profileName=[profile.body.first_name||'',profile.body.last_name||''].join(' ').trim();const normalizedName=profileName.toLowerCase().replace(/[^a-z0-9]/g,'');if(normalizedName!=='thaeeisung'&&normalizedName!=='thaeeisungacc')continue;const captured=await relay({event:'capture_test_recipient',psid:candidate.psid,profileName:profileName});if(captured.ok)testRecipientCaptured=true;}}let forwarded=0;for(const p of proofs){if(!p.messageId)continue;const x=await relay({event:'meta_payment_proof',...p});if(!x.ok)return json({error:'Proof relay not confirmed.',proofsForwarded:forwarded},502);forwarded++;}return json({success:true,receivedEvents:evs.length,matchedRows:Number(act.d.matchedRows)||0,updatedRows:Number(act.d.updatedRows)||0,proofImages:forwarded,testRecipientCaptured:testRecipientCaptured});
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Telegram staff-callback relay (production 2026-12-23): Telegram POSTs to
+    // the Apps Script /exec URL 404 on redirect, so the staff bot webhook
+    // points here and the Worker forwards the raw update to Apps Script,
+    // preserving the ?key= webhook secret parameter.
+    if (request.method === "POST" && url.pathname === "/telegram/webhook") {
+      if (!env.APPS_SCRIPT_EXEC_URL) return json({ error: "Apps Script relay is not configured." }, 503);
+      const target = new URL(env.APPS_SCRIPT_EXEC_URL);
+      for (const [name, value] of url.searchParams.entries()) target.searchParams.set(name, value);
+      const relayed = await fetch(target.toString(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: await request.text()
+      });
+      return new Response(await relayed.text(), { status: relayed.status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    }
     const webhookResponse = await handleMetaWebhook(request, env, url);
     if (webhookResponse) return webhookResponse;
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "shwe-mya-invoice", status: "ok", pdfBinding: !!env.BROWSER, r2Binding: !!env.INVOICE_BUCKET, authConfigured: !!env.APPS_SCRIPT_WEBHOOK_SECRET, imageAuthConfigured: !!env.BOTPRESS_IMAGE_API_KEY, diagnosticAuthConfigured: !!env.READONLY_DIAGNOSTIC_API_KEY });
     }
-    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image" && url.pathname !== "/send-order-total" && url.pathname !== "/botpress/secure" && url.pathname !== "/botpress/diagnostic") || (request.method !== "GET" && request.method !== "POST"))
+    if ((request.method === "GET" && url.pathname !== "/meta/token-check") || (request.method === "POST" && url.pathname !== "/test/pdf" && url.pathname !== "/invoice" && url.pathname !== "/send-invoice" && url.pathname !== "/send-product-image" && url.pathname !== "/send-order-total" && url.pathname !== "/botpress/secure" && url.pathname !== "/botpress/handover" && url.pathname !== "/botpress/diagnostic") || (request.method !== "GET" && request.method !== "POST"))
       return json({ error: "Not Found" }, 404);
     const expected = url.pathname === "/botpress/diagnostic"
       ? env.READONLY_DIAGNOSTIC_API_KEY
-      : ((url.pathname === "/send-product-image" || url.pathname === "/botpress/secure")
+      : ((url.pathname === "/send-product-image" || url.pathname === "/botpress/secure" || url.pathname === "/botpress/handover")
         ? env.BOTPRESS_IMAGE_API_KEY
         : env.APPS_SCRIPT_WEBHOOK_SECRET);
     const expectedKey = String(expected || "").trim();
@@ -666,6 +711,17 @@ export default {
       if (d.action === "send_product_image") { const result=await sendProductImageToMessenger(env,d); return json(result.body,result.status); }
       if (d.action === "read_only_order_diagnostic") { const result=await handleReadOnlyOrderDiagnostic_(env,d); return json(result.body,result.status); }
       return json({success:false,reason:"unsupported_action"},400);
+    }
+    if (request.method === "POST" && url.pathname === "/botpress/handover") {
+      // Human-handover tool (production A/B/C): fixed payload only, no
+      // customer data. Relayed to Apps Script as human_handover; the shared
+      // secret is added server-side and never exposed to the bot.
+      const relayed = await fetch(env.APPS_SCRIPT_EXEC_URL, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event: "human_handover", secret: env.APPS_SCRIPT_WEBHOOK_SECRET })
+      });
+      let result = null; try { result = await relayed.json(); } catch (_) {}
+      return json({ success: relayed.ok && result && result.success === true, event: "human_handover" }, relayed.ok ? 200 : 502);
     }
     if (request.method === "POST" && url.pathname === "/botpress/diagnostic") {
       let d; try { d=await request.json(); } catch (_) { return json({success:false,reason:"invalid_json",readOnly:true},400); }

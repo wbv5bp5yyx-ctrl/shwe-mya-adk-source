@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../workers/shwe-mya-invoice/worker.js', import.meta.url), 'utf8');
-assert.match(source, /url\.pathname === "\/send-product-image" \|\| url\.pathname === "\/botpress\/secure"\)\s*\? env\.BOTPRESS_IMAGE_API_KEY/);
-assert.ok(source.includes("const psid = String(requestData && requestData.psid || '').trim()"));
+assert.match(source, /url\.pathname === "\/send-product-image" \|\| url\.pathname === "\/botpress\/secure" \|\| url\.pathname === "\/botpress\/handover"\)\s*\? env\.BOTPRESS_IMAGE_API_KEY/);
+assert.ok(source.includes("let psid = String(requestData && requestData.psid || '').trim()"));
 assert.ok(source.includes("event:'get_messenger_activity', psid:psid"));
 assert.ok(source.includes("String(activity.data.psid || '') !== psid"));
 assert.ok(!source.includes("event:'get_test_recipient_psid'"));

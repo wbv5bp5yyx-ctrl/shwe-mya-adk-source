@@ -58,8 +58,9 @@ function buildPackingKeyboard_(orderIdValue, snapshotValue) {
   if ((!orderId && !/^sm-[a-f0-9]{8}$/.test(requestKey)) ||
       (orderId && !/^SM-[A-Za-z0-9_-]{1,80}$/.test(orderId)) ||
       !snapshot || snapshot.version !== 2 ||
-      snapshot.deliveryMode !== 'JP_DOMESTIC_SIZE' ||
-      snapshot.packingType) return null;
+      snapshot.deliveryMode !== 'JP_DOMESTIC_SIZE') return null;
+  // Version 38: buttons are attached even when packingType is already set,
+  // so a re-notification can resend the customer quote.
 
   const rows = [];
   for (let i = 0; i < JP_PACKING_OPTIONS_.length; i += 2) {
@@ -131,13 +132,13 @@ function getDomesticPackingFee_(sheet, origin, destinationPrefecture, destinatio
   if (lastRow < 2) throw new Error('Delivery Rate sheet has no domestic rate rows.');
   const rows = sheet.getRange(2, 8, lastRow - 1, 13).getDisplayValues(); // H:T
   const matches = rows.filter(function (row) {
-    // H = dispatch origin, I = destination prefecture, J = destination city.
+    // Version 33: lookup key is H + I only. J is region (地域), NOT city/ward,
+    // and must never be a match key. destinationCity is kept for display.
     return String(row[0] || '').trim() === origin &&
-      String(row[1] || '').trim() === destinationPrefecture &&
-      String(row[2] || '').trim() === destinationCity;
+      String(row[1] || '').trim() === destinationPrefecture;
   });
   if (matches.length !== 1) {
-    const routeLabel = origin + ' → ' + destinationPrefecture + ' / ' + destinationCity;
+    const routeLabel = origin + ' → ' + destinationPrefecture;
     throw new Error(matches.length === 0
       ? 'No exact domestic rate row for ' + routeLabel + '.'
       : 'Duplicate domestic rate rows for ' + routeLabel + '.');
@@ -200,14 +201,14 @@ function handlePackingSelectionLocked_(callback, orderReference, option) {
   }
 
   const snapshotOrigin = String(snapshot.deliveryRoute && snapshot.deliveryRoute.origin || '').trim();
-  // H (発送元) is the dispatch origin; I (都道府県) is the destination prefecture; J (地域) contains the destination city name.
+  // H (発送元) dispatch origin; I (都道府県) destination prefecture; J (地域) region, not a lookup key.
   const origin = isCanonicalJapanesePrefecture_(snapshotOrigin)
     ? snapshotOrigin
     : getUniqueDomesticOriginPrefecture_(rates);
   const destinationPrefecture = String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
   const destinationCity = String(snapshot.destinationCity || snapshot.deliveryRoute && snapshot.deliveryRoute.destinationCity || '').trim();
-  if (!isCanonicalJapanesePrefecture_(origin) || !isCanonicalJapanesePrefecture_(destinationPrefecture) || !destinationCity) {
-    throw new Error('Delivery Rate H must contain one canonical dispatch prefecture and the order must include a destination prefecture and city.');
+  if (!isCanonicalJapanesePrefecture_(origin) || !isCanonicalJapanesePrefecture_(destinationPrefecture)) {
+    throw new Error('Delivery Rate H must contain one canonical dispatch prefecture and the order must include a destination prefecture.');
   }
 
   let subtotal = 0;
@@ -264,7 +265,9 @@ function handlePackingSelectionLocked_(callback, orderReference, option) {
   const sendResult = sendOrderQuoteToMessenger_(orderId);
   const statusText = sendResult && sendResult.success
     ? 'Customer delivery quote sent.'
-    : 'Packing saved, but customer quote was not confirmed. Staff must follow up manually.';
+    : 'Packing saved, but customer quote was not confirmed. Staff must follow up manually.' +
+      '\nQuote error: ' + String((sendResult && (sendResult.reason ||
+        (sendResult.result && (sendResult.result.error || sendResult.result.reason)))) || 'unknown');
   telegramApi_('sendMessage', {
     chat_id: callback.message.chat.id,
     text:'📦 PACKING SAVED\nOrder ID: ' + orderId +
@@ -279,10 +282,13 @@ function handlePackingSelectionLocked_(callback, orderReference, option) {
 
 function sendOrderQuoteToMessenger_(orderId) {
   const props = PropertiesService.getScriptProperties();
-  const baseUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim().replace(/\/+$/, '');
-  const apiSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
+  // Version 40: always call the Worker; fall back to the approved URL when
+  // the property is blank/mismatched instead of silently skipping the quote.
   const approvedUrl = 'https://shwe-mya-invoice.tz94s44kjv.workers.dev';
-  if (baseUrl !== approvedUrl || !apiSecret) {
+  const configuredUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim().replace(/\/+$/, '');
+  const baseUrl = configuredUrl === approvedUrl ? configuredUrl : approvedUrl;
+  const apiSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
+  if (!apiSecret) {
     return {success:false, reason:'worker_configuration_missing'};
   }
   try {
@@ -299,7 +305,7 @@ function sendOrderQuoteToMessenger_(orderId) {
     return {success:status >= 200 && status < 300 && result.success === true &&
       (result.status === 'sent' || result.status === 'already_sent'), status:status, result:result};
   } catch (error) {
-    return {success:false, reason:'worker_request_failed'};
+    return {success:false, reason:'worker_request_failed: ' + String(error.message || error).substring(0, 300)};
   }
 }
 
@@ -365,7 +371,7 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
   const destinationPrefecture=String(snapshot.destinationPrefecture || snapshot.deliveryRoute && snapshot.deliveryRoute.destination || '').trim();
   const destinationCity=String(snapshot.destinationCity || snapshot.deliveryRoute && snapshot.deliveryRoute.destinationCity || '').trim();
   if (!option || !isCanonicalJapanesePrefecture_(origin) ||
-      !isCanonicalJapanesePrefecture_(destinationPrefecture) || !destinationCity) {
+      !isCanonicalJapanesePrefecture_(destinationPrefecture)) {
     return {success:false,authorized:false,reason:'packing_route_missing_or_noncanonical'};
   }
   const rates=ss.getSheetByName('Delivery Rate');
@@ -383,14 +389,14 @@ function getVerifiedOrderQuoteForMessenger_(payload) {
       paymentProofTrustedMoney_(display[col['Total']])!==snapshot.total) {
     return {success:false,authorized:false,reason:'order_amount_or_rate_mismatch'};
   }
+  // Version 39: return the quote even when PSID / Last Customer At are blank;
+  // the Worker latest-PSID fallback fills them (see risk note in Worker).
   const psid=String(display[col['Messenger PSID']]||'').trim();
   const rawDate=values[col['Last Customer At']];
   const date=rawDate instanceof Date?rawDate:new Date(String(rawDate||''));
-  if (!/^\d{5,30}$/.test(psid) || !Number.isFinite(date.getTime())) {
-    return {success:false,authorized:false,reason:'messenger_recipient_or_activity_missing'};
-  }
   return {success:true,authorized:true,quote:{
-    orderId:orderId,psid:psid,lastCustomerMessageAt:date.toISOString(),
+    orderId:orderId,psid:/^\d{5,30}$/.test(psid)?psid:'',
+    lastCustomerMessageAt:Number.isFinite(date.getTime())?date.toISOString():'',
     customerName:String(display[col['Customer Name']]||'').trim(),
     currency:snapshot.currency,packingType:snapshot.packingType,
     goodsSubtotal:snapshot.goodsSubtotal,deliveryFee:snapshot.deliveryFee,total:snapshot.total

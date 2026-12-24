@@ -43,10 +43,12 @@ assert.equal(calls[0].url, workerUrl + '/invoice');
 assert.equal(calls[0].options.headers['X-API-Key'], 'test-secret');
 assert.equal(JSON.parse(calls[0].options.payload).orderId, 'SM-TEST');
 
+// Production v40: blank/mismatched INVOICE_WORKER_URL falls back to the
+// approved Worker URL instead of throwing.
 properties.delete('INVOICE_WORKER_URL');
-assert.throws(() => sandbox.invoiceWorkerConfig_(), /INVOICE_WORKER_URL/);
+assert.equal(sandbox.invoiceWorkerConfig_().baseUrl, workerUrl);
 properties.set('INVOICE_WORKER_URL', 'https://example.com');
-assert.throws(() => sandbox.invoiceWorkerConfig_(), /approved Production Worker URL/);
+assert.equal(sandbox.invoiceWorkerConfig_().baseUrl, workerUrl);
 properties.set('INVOICE_WORKER_URL', workerUrl);
 
 mockStatus = 403;

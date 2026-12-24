@@ -16,11 +16,10 @@ function invoiceWorkerConfig_() {
   const baseUrl = String(props.getProperty('INVOICE_WORKER_URL') || '').trim().replace(/\/+$/, '');
   const apiSecret = String(props.getProperty('APPS_SCRIPT_WEBHOOK_SECRET') || '').trim();
   const approvedUrl = 'https://shwe-mya-invoice.tz94s44kjv.workers.dev';
-  if (baseUrl !== approvedUrl) {
-    throw new Error('INVOICE_WORKER_URL must be the approved Production Worker URL.');
-  }
+  // Version 40 alignment: fall back to the approved Worker URL.
+  const effectiveUrl = baseUrl === approvedUrl ? baseUrl : approvedUrl;
   if (!apiSecret) throw new Error('APPS_SCRIPT_WEBHOOK_SECRET is missing from Script Properties.');
-  return { baseUrl: baseUrl, apiSecret: apiSecret };
+  return { baseUrl: effectiveUrl, apiSecret: apiSecret };
 }
 
 function invoicePostWorker_(path, body) {
@@ -39,7 +38,7 @@ function invoicePostWorker_(path, body) {
   catch (_) { throw new Error('Invoice Worker returned invalid JSON. HTTP ' + status); }
   if (status < 200 || status >= 300) {
     throw new Error('Invoice Worker request failed. HTTP ' + status + ': ' +
-      String(result.detail || result.error || result.reason || raw).substring(0, 700));
+      String(result.reason || result.error || result.detail || raw).substring(0, 700));
   }
   return result;
 }
